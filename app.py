@@ -1,1595 +1,813 @@
-src/App.jsx
-import { useState } from "react";
-
-/* =========================================================
-   CIRUGÍAS CANDIDATAS A OPTIMIZACIÓN PBM
-   ========================================================= */
-
-const surgeries = {
-  "Cirugía General": [
-    "Neoplasias digestivas",
-    "Obesidad mórbida",
-    "Hemorroides",
-    "Eventraciones gigantes",
-    "Sarcomas",
-    "Colectomías por enfermedad inflamatoria"
-  ],
-
-  "Cirugía ORL": [
-    "Faringectomía",
-    "Laringectomía"
-  ],
-
-  "Cirugía Urológica": [
-    "Cistectomía radical",
-    "Prostatectomía",
-    "RTUs"
-  ],
-
-  "Cirugía Ginecológica": [
-    "Histerectomía",
-    "Vulvectomía",
-    "Miomectomía",
-    "Cirugía oncológica mayor"
-  ],
-
-  "Unidad de Mama": [
-    "Mastectomía"
-  ],
-
-  "Cirugía Ortopédica y Traumatología": [
-    "PTR",
-    "PTC",
-    "PTH"
-  ]
-};
-
-const specialties = Object.keys(surgeries);
-
-const cotProcedures = ["PTR", "PTC", "PTH"];
-
-
-/* =========================================================
-   ESTADO INICIAL DEL PACIENTE
-   ========================================================= */
-
-const initialPatient = {
-  specialty: "",
-  procedure: "",
-
-  hb: "",
-  ferritin: "",
-  tsat: "",
-  b12: "",
-  folate: "",
-  gfr: "",
-
-  chemotherapy: false,
-  malabsorption: false,
-
-  hematologicalDisease: false,
-  suspectedHematologicalDisease: false,
-
-  acuteInfection: false,
-  chronicInfection: false,
-  ironHypersensitivity: false,
-  cirrhosis: false,
-  transaminasesAbove3x: false
-};
-
-
-/* =========================================================
-   ALGORITMO PBM
-   ========================================================= */
-
-function calculatePBM(patient) {
-
-  const result = {
-    ironTreatment: null,
-    b12Treatment: null,
-    folateTreatment: null,
-    followUp: null,
-    followUpReason: null,
-    hematologyDirect: false,
-    ironContraindicated: false,
-    episodeRequired: false,
-    error: null
-  };
-
-
-  /* =======================================================
-     VALIDACIÓN DE DATOS BÁSICOS
-     ======================================================= */
-
-  if (!patient.specialty) {
-    result.error = "Seleccionar la especialidad quirúrgica.";
-    return result;
-  }
-
-  if (!patient.procedure) {
-    result.error = "Seleccionar el procedimiento quirúrgico.";
-    return result;
-  }
-
-  if (patient.hb === "") {
-    result.error = "Introducir la Hb.";
-    return result;
-  }
-
-
-  const hb = Number(patient.hb);
-
-
-  /* =======================================================
-     B12
-     ======================================================= */
-
-  if (patient.b12 !== "") {
-
-    const b12 = Number(patient.b12);
-
-    if (b12 < 100) {
-
-      result.b12Treatment =
-        "Vitamina B12 1 mg VO durante 7 días, continuando posteriormente con 1 mg VO cada 8 días durante 4 semanas, después 1 mg VO cada 48 h durante 4 semanas y posteriormente 1 mg VO/mes.";
-
-    } else if (b12 >= 100 && b12 <= 190) {
-
-      result.b12Treatment =
-        "Vitamina B12 1 mg VO cada 8 días durante 4 semanas, posteriormente 1 mg VO cada 48 h durante 4 semanas y posteriormente 1 mg VO/mes.";
-    }
-  }
-
-
-  /* =======================================================
-     ÁCIDO FÓLICO
-     ======================================================= */
-
-  if (patient.folate !== "") {
-
-    const folate = Number(patient.folate);
-
-    if (folate < 2) {
-
-      result.folateTreatment =
-        "Ácido fólico 15 mg VO/24 h durante 3 días, posteriormente 5 mg VO/24 h.";
-
-    } else if (folate >= 2 && folate <= 3) {
-
-      result.folateTreatment =
-        "Ácido fólico 5 mg VO/24 h.";
-    }
-  }
-
-
-  /* =======================================================
-     ENFERMEDAD HEMATOLÓGICA
-     
-     Este criterio tiene prioridad.
-     
-     Si existe enfermedad hematológica conocida o sospecha:
-     → Seguimiento por Hematología
-     → NO se añade ningún texto de "no administrar hierro"
-     → B12 y ácido fólico siguen siendo independientes
-     ======================================================= */
-
-  if (
-    patient.hematologicalDisease ||
-    patient.suspectedHematologicalDisease
-  ) {
-
-    result.hematologyDirect = true;
-
-    result.followUp = "Hematología";
-
-    return result;
-  }
-
-
-  /* =======================================================
-     CONTRAINDICACIONES DEL HIERRO
-     
-     Solo afectan al hierro.
-     NO afectan a B12 ni ácido fólico.
-     ======================================================= */
-
-  const ironContraindication =
-    patient.acuteInfection ||
-    patient.chronicInfection ||
-    patient.ironHypersensitivity ||
-    patient.cirrhosis ||
-    patient.transaminasesAbove3x;
-
-  result.ironContraindicated = ironContraindication;
-
-
-  /* =======================================================
-     Hb >13
-     ======================================================= */
-
-  if (hb > 13) {
-
-    return result;
-  }
-
-
-  /* =======================================================
-     Hb 12,5 - 13
-     ======================================================= */
-
-  if (hb >= 12.5 && hb <= 13) {
-
-    if (
-      patient.ferritin === ""
-    ) {
-
-      result.error =
-        "Para Hb entre 12,5 y 13 g/dL es necesario introducir la ferritina.";
-
-      return result;
-    }
-
-    const ferritin = Number(patient.ferritin);
-
-    /*
-      Ferritina >500 → no hierro
-      Ferritina <500 → continuar
-    */
-
-    if (
-      ferritin < 500 &&
-      !ironContraindication
-    ) {
-
-      /*
-        Mala absorción → Venofer 200 mg
-        Sin mala absorción → hierro oral
-      */
-
-      if (patient.malabsorption) {
-
-        result.ironTreatment =
-          "Administrar Venofer 200 mg IV por el Banco de Sangre.";
-
-      } else {
-
-        result.ironTreatment =
-          "Iniciar hierro oral según pauta.";
-      }
-
-      result.episodeRequired = true;
-    }
-
-
-    /*
-      Seguimiento siempre por Anestesia
-    */
-
-    result.followUp =
-      "Anestesia telemática";
-
-    return result;
-  }
-
-
-  /* =======================================================
-     Hb 11 - 12,5
-     ======================================================= */
-
-  if (hb >= 11 && hb < 12.5) {
-
-    if (
-      patient.ferritin === "" ||
-      patient.tsat === ""
-    ) {
-
-      result.error =
-        "Para Hb entre 11 y 12,5 g/dL es necesario introducir ferritina y TSAT.";
-
-      return result;
-    }
-
-    const ferritin = Number(patient.ferritin);
-    const tsat = Number(patient.tsat);
-
-
-    /*
-      Candidato a hierro si:
-
-      TSAT <30 %
-      O
-      ferritina <100
-    */
-
-    const ironIndication =
-      tsat < 30 ||
-      ferritin < 100;
-
-
-    if (
-      ironIndication &&
-      !ironContraindication
-    ) {
-
-      /*
-        TSAT <20 %
-      */
-
-      if (tsat < 20) {
-
-        if (ferritin < 200) {
-
-          result.ironTreatment =
-            "Administrar Ferinject 1000 mg IV por el Banco de Sangre.";
-
-        } else if (
-          ferritin >= 200 &&
-          ferritin <= 500
-        ) {
-
-          result.ironTreatment =
-            "Administrar Ferinject 500 mg IV por el Banco de Sangre.";
-        }
-      }
-
-
-      /*
-        TSAT 20-30 %
-      */
-
-      else if (
-        tsat >= 20 &&
-        tsat < 30
-      ) {
-
-        if (ferritin < 200) {
-
-          result.ironTreatment =
-            "Administrar Ferinject 500 mg IV por el Banco de Sangre.";
-
-        } else if (
-          ferritin >= 200 &&
-          ferritin <= 500
-        ) {
-
-          result.ironTreatment =
-            "Administrar Venofer 200 mg IV por el Banco de Sangre.";
-        }
-      }
-
-
-      if (result.ironTreatment) {
-        result.episodeRequired = true;
-      }
-    }
-
-
-    /*
-      SEGUIMIENTO
-
-      QT OR FG <60 OR COT
-      → Hematología para valorar EPO
-
-      Resto
-      → Anestesia telemática
-    */
-
-    const gfrBelow60 =
-      patient.gfr !== "" &&
-      Number(patient.gfr) < 60;
-
-    const cot =
-      cotProcedures.includes(patient.procedure);
-
-
-    if (
-      patient.chemotherapy ||
-      gfrBelow60 ||
-      cot
-    ) {
-
-      result.followUp =
-        "Hematología";
-
-      result.followUpReason =
-        "para valorar EPO.";
-
-    } else {
-
-      result.followUp =
-        "Anestesia telemática";
-    }
-
-    return result;
-  }
-
-
-  /* =======================================================
-     Hb <11
-     ======================================================= */
-
-  if (hb < 11) {
-
-    if (
-      patient.ferritin === "" ||
-      patient.tsat === ""
-    ) {
-
-      result.error =
-        "Para Hb <11 g/dL es necesario introducir ferritina y TSAT.";
-
-      return result;
-    }
-
-    const ferritin = Number(patient.ferritin);
-    const tsat = Number(patient.tsat);
-
-
-    /*
-      Mismo algoritmo de hierro que Hb 11-12,5
-    */
-
-    if (!ironContraindication) {
-
-      /*
-        TSAT <20 %
-      */
-
-      if (tsat < 20) {
-
-        if (ferritin < 200) {
-
-          result.ironTreatment =
-            "Administrar Ferinject 1000 mg IV por el Banco de Sangre.";
-
-        } else if (
-          ferritin >= 200 &&
-          ferritin <= 500
-        ) {
-
-          result.ironTreatment =
-            "Administrar Ferinject 500 mg IV por el Banco de Sangre.";
-        }
-      }
-
-
-      /*
-        TSAT 20-30 %
-      */
-
-      else if (
-        tsat >= 20 &&
-        tsat < 30
-      ) {
-
-        if (ferritin < 200) {
-
-          result.ironTreatment =
-            "Administrar Ferinject 500 mg IV por el Banco de Sangre.";
-
-        } else if (
-          ferritin >= 200 &&
-          ferritin <= 500
-        ) {
-
-          result.ironTreatment =
-            "Administrar Venofer 200 mg IV por el Banco de Sangre.";
-        }
-      }
-
-
-      if (result.ironTreatment) {
-        result.episodeRequired = true;
-      }
-    }
-
-
-    /*
-      Hb <11 → SIEMPRE Hematología
-    */
-
-    result.followUp =
-      "Hematología";
-
-    return result;
-  }
-
-
-  return result;
+import streamlit as st
+
+# =========================================================
+# CONFIGURACIÓN
+# =========================================================
+
+st.set_page_config(
+    page_title="Optimización PBM",
+    page_icon="🩸",
+    layout="centered"
+)
+
+
+# =========================================================
+# CIRUGÍAS CANDIDATAS A OPTIMIZACIÓN PBM
+# =========================================================
+
+SURGERIES = {
+    "Cirugía General": [
+        "Neoplasias digestivas",
+        "Obesidad mórbida",
+        "Hemorroides",
+        "Eventraciones gigantes",
+        "Sarcomas",
+        "Colectomías por enfermedad inflamatoria"
+    ],
+
+    "Cirugía ORL": [
+        "Faringectomía",
+        "Laringectomía"
+    ],
+
+    "Cirugía Urológica": [
+        "Cistectomía radical",
+        "Prostatectomía",
+        "RTUs"
+    ],
+
+    "Cirugía Ginecológica": [
+        "Histerectomía",
+        "Vulvectomía",
+        "Miomectomía",
+        "Cirugía oncológica mayor"
+    ],
+
+    "Unidad de Mama": [
+        "Mastectomía"
+    ],
+
+    "Cirugía Ortopédica y Traumatología": [
+        "PTR",
+        "PTC",
+        "PTH"
+    ]
 }
 
+SPECIALTIES = list(SURGERIES.keys())
 
-/* =========================================================
-   COMPONENTE PRINCIPAL
-   ========================================================= */
-
-export default function App() {
-
-  const [patient, setPatient] =
-    useState(initialPatient);
-
-  const [result, setResult] =
-    useState(null);
-
-  const [showResetConfirm, setShowResetConfirm] =
-    useState(false);
-
-  const [copied, setCopied] =
-    useState(false);
+COT_PROCEDURES = ["PTR", "PTC", "PTH"]
 
 
-  /* =======================================================
-     ACTUALIZAR CAMPO
-     ======================================================= */
+# =========================================================
+# ESTADO INICIAL
+# =========================================================
 
-  const updateField = (field, value) => {
+def reset_patient():
+    keys_to_reset = [
+        "specialty",
+        "procedure",
+        "hb",
+        "ferritin",
+        "tsat",
+        "b12",
+        "folate",
+        "gfr",
+        "chemotherapy",
+        "malabsorption",
+        "hematological_disease",
+        "suspected_hematological_disease",
+        "acute_infection",
+        "chronic_infection",
+        "iron_hypersensitivity",
+        "cirrhosis",
+        "transaminases_above_3x",
+        "result"
+    ]
 
-    setPatient(prev => ({
-      ...prev,
-      [field]: value
-    }));
-
-    setResult(null);
-    setCopied(false);
-  };
-
-
-  /* =======================================================
-     CAMBIAR ESPECIALIDAD
-     ======================================================= */
-
-  const handleSpecialtyChange = (value) => {
-
-    setPatient(prev => ({
-      ...prev,
-      specialty: value,
-      procedure: ""
-    }));
-
-    setResult(null);
-    setCopied(false);
-  };
+    for key in keys_to_reset:
+        if key in st.session_state:
+            del st.session_state[key]
 
 
-  /* =======================================================
-     CALCULAR
-     ======================================================= */
+# =========================================================
+# ALGORITMO PBM
+# =========================================================
 
-  const handleCalculate = () => {
+def calculate_pbm(patient):
 
-    const calculated =
-      calculatePBM(patient);
-
-    setResult(calculated);
-    setCopied(false);
-  };
-
-
-  /* =======================================================
-     RESET
-     ======================================================= */
-
-  const resetPatient = () => {
-
-    setPatient(initialPatient);
-    setResult(null);
-    setCopied(false);
-    setShowResetConfirm(false);
-  };
-
-
-  /* =======================================================
-     CONSTRUIR TEXTO PARA EPISODIO
-     ======================================================= */
-
-  const buildCopyText = () => {
-
-    if (!result) {
-      return "";
+    result = {
+        "iron_treatment": None,
+        "b12_treatment": None,
+        "folate_treatment": None,
+        "follow_up": None,
+        "follow_up_reason": None,
+        "hematology_direct": False,
+        "iron_contraindicated": False,
+        "episode_required": False,
+        "error": None
     }
 
-    const lines = [];
+    # -----------------------------------------------------
+    # VALIDACIÓN
+    # -----------------------------------------------------
 
-    lines.push(
-      "OPTIMIZACIÓN PBM HCU/SECTOR III."
-    );
+    if not patient["specialty"]:
+        result["error"] = "Seleccionar la especialidad quirúrgica."
+        return result
 
+    if not patient["procedure"]:
+        result["error"] = "Seleccionar el procedimiento quirúrgico."
+        return result
 
-    /*
-      Hierro
-    */
+    if patient["hb"] == "":
+        result["error"] = "Introducir la Hb."
+        return result
 
-    if (result.ironTreatment) {
+    hb = float(patient["hb"])
 
-      lines.push("");
-      lines.push("Tratamiento con hierro:");
-      lines.push(result.ironTreatment);
-    }
+    # -----------------------------------------------------
+    # B12
+    # -----------------------------------------------------
 
+    if patient["b12"] != "":
 
-    /*
-      B12
-    */
+        b12 = float(patient["b12"])
 
-    if (result.b12Treatment) {
+        if b12 < 100:
 
-      lines.push("");
-      lines.push("Vitamina B12:");
-      lines.push(result.b12Treatment);
-    }
+            result["b12_treatment"] = (
+                "Vitamina B12 1 mg VO durante 7 días, "
+                "continuando posteriormente con 1 mg VO cada 8 días "
+                "durante 4 semanas, después 1 mg VO cada 48 h "
+                "durante 4 semanas y posteriormente 1 mg VO/mes."
+            )
 
+        elif 100 <= b12 <= 190:
 
-    /*
-      Ácido fólico
-    */
+            result["b12_treatment"] = (
+                "Vitamina B12 1 mg VO cada 8 días durante 4 semanas, "
+                "posteriormente 1 mg VO cada 48 h durante 4 semanas "
+                "y posteriormente 1 mg VO/mes."
+            )
 
-    if (result.folateTreatment) {
+    # -----------------------------------------------------
+    # ÁCIDO FÓLICO
+    # -----------------------------------------------------
 
-      lines.push("");
-      lines.push("Ácido fólico:");
-      lines.push(result.folateTreatment);
-    }
+    if patient["folate"] != "":
 
+        folate = float(patient["folate"])
 
-    /*
-      Seguimiento
-    */
+        if folate < 2:
 
-    if (result.followUp) {
+            result["folate_treatment"] = (
+                "Ácido fólico 15 mg VO/24 h durante 3 días, "
+                "posteriormente 5 mg VO/24 h."
+            )
 
-      lines.push("");
-      lines.push("Seguimiento:");
+        elif 2 <= folate <= 3:
 
-      if (
-        result.followUp === "Hematología" &&
-        result.followUpReason
-      ) {
+            result["folate_treatment"] = (
+                "Ácido fólico 5 mg VO/24 h."
+            )
 
-        lines.push(
-          `${result.followUp} ${result.followUpReason}`
-        );
+    # -----------------------------------------------------
+    # ENFERMEDAD HEMATOLÓGICA
+    # -----------------------------------------------------
 
-      } else {
+    if (
+        patient["hematological_disease"]
+        or patient["suspected_hematological_disease"]
+    ):
 
-        lines.push(
-          result.followUp
-        );
-      }
-    }
+        result["hematology_direct"] = True
+        result["follow_up"] = "Hematología"
 
+        return result
 
-    return lines.join("\n");
-  };
+    # -----------------------------------------------------
+    # CONTRAINDICACIONES DEL HIERRO
+    # -----------------------------------------------------
 
+    iron_contraindication = (
+        patient["acute_infection"]
+        or patient["chronic_infection"]
+        or patient["iron_hypersensitivity"]
+        or patient["cirrhosis"]
+        or patient["transaminases_above_3x"]
+    )
 
-  /* =======================================================
-     COPIAR
-     ======================================================= */
+    result["iron_contraindicated"] = iron_contraindication
 
-  const copyToClipboard = async () => {
+    # -----------------------------------------------------
+    # Hb >13
+    # -----------------------------------------------------
 
-    const text = buildCopyText();
+    if hb > 13:
+        return result
 
-    try {
+    # -----------------------------------------------------
+    # Hb 12,5 - 13
+    # -----------------------------------------------------
 
-      await navigator.clipboard.writeText(text);
+    if 12.5 <= hb <= 13:
 
-      setCopied(true);
+        if patient["ferritin"] == "":
+            result["error"] = (
+                "Para Hb entre 12,5 y 13 g/dL es necesario "
+                "introducir la ferritina."
+            )
+            return result
 
-      setTimeout(() => {
-        setCopied(false);
-      }, 2500);
+        ferritin = float(patient["ferritin"])
 
-    } catch (error) {
+        if ferritin < 500 and not iron_contraindication:
 
-      alert(
-        "No se ha podido copiar automáticamente. Selecciona el texto y cópialo manualmente."
-      );
-    }
-  };
+            if patient["malabsorption"]:
 
-
-  return (
-
-    <div style={styles.app}>
-
-      {/* ===================================================
-          CABECERA
-          =================================================== */}
-
-      <header style={styles.header}>
-
-        <h1 style={styles.headerTitle}>
-          Optimización PBM
-        </h1>
-
-        <div style={styles.headerSubtitle}>
-          HCU / SECTOR III
-        </div>
-
-      </header>
-
-
-      <main style={styles.main}>
-
-
-        {/* =================================================
-            CIRUGÍA
-            ================================================= */}
-
-        <section style={styles.card}>
-
-          <div style={styles.sectionNumber}>
-            1
-          </div>
-
-          <h2 style={styles.sectionTitle}>
-            Cirugía candidata a optimización
-          </h2>
-
-
-          <label style={styles.label}>
-            Especialidad quirúrgica
-          </label>
-
-          <select
-            style={styles.input}
-            value={patient.specialty}
-            onChange={(e) =>
-              handleSpecialtyChange(e.target.value)
-            }
-          >
-
-            <option value="">
-              Seleccionar especialidad
-            </option>
-
-            {specialties.map(specialty => (
-
-              <option
-                key={specialty}
-                value={specialty}
-              >
-                {specialty}
-              </option>
-
-            ))}
-
-          </select>
-
-
-          <label style={styles.label}>
-            Procedimiento
-          </label>
-
-          <select
-            style={styles.input}
-            value={patient.procedure}
-            disabled={!patient.specialty}
-            onChange={(e) =>
-              updateField(
-                "procedure",
-                e.target.value
-              )
-            }
-          >
-
-            <option value="">
-              Seleccionar procedimiento
-            </option>
-
-            {patient.specialty &&
-              surgeries[
-                patient.specialty
-              ].map(procedure => (
-
-                <option
-                  key={procedure}
-                  value={procedure}
-                >
-                  {procedure}
-                </option>
-
-              ))
-            }
-
-          </select>
-
-        </section>
-
-
-        {/* =================================================
-            ANALÍTICA
-            ================================================= */}
-
-        <section style={styles.card}>
-
-          <div style={styles.sectionNumber}>
-            2
-          </div>
-
-          <h2 style={styles.sectionTitle}>
-            Analítica
-          </h2>
-
-
-          <div style={styles.grid}>
-
-            <NumberField
-              label="Hemoglobina (Hb) g/dL"
-              value={patient.hb}
-              onChange={(value) =>
-                updateField("hb", value)
-              }
-              step="0.1"
-            />
-
-
-            <NumberField
-              label="Ferritina ng/mL"
-              value={patient.ferritin}
-              onChange={(value) =>
-                updateField(
-                  "ferritin",
-                  value
+                result["iron_treatment"] = (
+                    "Administrar Venofer 200 mg IV "
+                    "por el Banco de Sangre."
                 )
-              }
-            />
 
+            else:
 
-            <NumberField
-              label="TSAT %"
-              value={patient.tsat}
-              onChange={(value) =>
-                updateField(
-                  "tsat",
-                  value
+                result["iron_treatment"] = (
+                    "Iniciar hierro oral según pauta."
                 )
-              }
-            />
+
+            result["episode_required"] = True
+
+        result["follow_up"] = "Anestesia telemática"
+
+        return result
+
+    # -----------------------------------------------------
+    # Hb 11 - 12,5
+    # -----------------------------------------------------
+
+    if 11 <= hb < 12.5:
+
+        if (
+            patient["ferritin"] == ""
+            or patient["tsat"] == ""
+        ):
+
+            result["error"] = (
+                "Para Hb entre 11 y 12,5 g/dL es necesario "
+                "introducir ferritina y TSAT."
+            )
+
+            return result
+
+        ferritin = float(patient["ferritin"])
+        tsat = float(patient["tsat"])
+
+        # Indicación de hierro
+        iron_indication = (
+            tsat < 30
+            or ferritin < 100
+        )
+
+        if iron_indication and not iron_contraindication:
+
+            # TSAT <20 %
+            if tsat < 20:
+
+                if ferritin < 200:
+
+                    result["iron_treatment"] = (
+                        "Administrar Ferinject 1000 mg IV "
+                        "por el Banco de Sangre."
+                    )
+
+                elif 200 <= ferritin <= 500:
+
+                    result["iron_treatment"] = (
+                        "Administrar Ferinject 500 mg IV "
+                        "por el Banco de Sangre."
+                    )
+
+            # TSAT 20-30 %
+            elif 20 <= tsat < 30:
+
+                if ferritin < 200:
+
+                    result["iron_treatment"] = (
+                        "Administrar Ferinject 500 mg IV "
+                        "por el Banco de Sangre."
+                    )
+
+                elif 200 <= ferritin <= 500:
+
+                    result["iron_treatment"] = (
+                        "Administrar Venofer 200 mg IV "
+                        "por el Banco de Sangre."
+                    )
+
+            if result["iron_treatment"]:
+                result["episode_required"] = True
+
+        # Seguimiento
+        gfr_below_60 = (
+            patient["gfr"] != ""
+            and float(patient["gfr"]) < 60
+        )
+
+        cot = patient["procedure"] in COT_PROCEDURES
+
+        if (
+            patient["chemotherapy"]
+            or gfr_below_60
+            or cot
+        ):
+
+            result["follow_up"] = "Hematología"
+            result["follow_up_reason"] = "para valorar EPO."
+
+        else:
+
+            result["follow_up"] = "Anestesia telemática"
+
+        return result
+
+    # -----------------------------------------------------
+    # Hb <11
+    # -----------------------------------------------------
+
+    if hb < 11:
+
+        if (
+            patient["ferritin"] == ""
+            or patient["tsat"] == ""
+        ):
+
+            result["error"] = (
+                "Para Hb <11 g/dL es necesario "
+                "introducir ferritina y TSAT."
+            )
+
+            return result
+
+        ferritin = float(patient["ferritin"])
+        tsat = float(patient["tsat"])
+
+        if not iron_contraindication:
+
+            # TSAT <20 %
+            if tsat < 20:
+
+                if ferritin < 200:
+
+                    result["iron_treatment"] = (
+                        "Administrar Ferinject 1000 mg IV "
+                        "por el Banco de Sangre."
+                    )
+
+                elif 200 <= ferritin <= 500:
+
+                    result["iron_treatment"] = (
+                        "Administrar Ferinject 500 mg IV "
+                        "por el Banco de Sangre."
+                    )
+
+            # TSAT 20-30 %
+            elif 20 <= tsat < 30:
+
+                if ferritin < 200:
+
+                    result["iron_treatment"] = (
+                        "Administrar Ferinject 500 mg IV "
+                        "por el Banco de Sangre."
+                    )
+
+                elif 200 <= ferritin <= 500:
+
+                    result["iron_treatment"] = (
+                        "Administrar Venofer 200 mg IV "
+                        "por el Banco de Sangre."
+                    )
+
+            if result["iron_treatment"]:
+                result["episode_required"] = True
+
+        # Hb <11 → siempre Hematología
+        result["follow_up"] = "Hematología"
+
+        return result
+
+    return result
 
 
-            <NumberField
-              label="Vitamina B12"
-              value={patient.b12}
-              onChange={(value) =>
-                updateField(
-                  "b12",
-                  value
-                )
-              }
-            />
+# =========================================================
+# CONSTRUIR TEXTO PARA EPISODIO
+# =========================================================
+
+def build_copy_text(result):
+
+    if not result:
+        return ""
+
+    lines = []
+
+    lines.append(
+        "OPTIMIZACIÓN PBM HCU/SECTOR III."
+    )
+
+    if result["iron_treatment"]:
+
+        lines.append("")
+        lines.append("Tratamiento con hierro:")
+        lines.append(result["iron_treatment"])
+
+    if result["b12_treatment"]:
+
+        lines.append("")
+        lines.append("Vitamina B12:")
+        lines.append(result["b12_treatment"])
+
+    if result["folate_treatment"]:
+
+        lines.append("")
+        lines.append("Ácido fólico:")
+        lines.append(result["folate_treatment"])
+
+    if result["follow_up"]:
+
+        lines.append("")
+        lines.append("Seguimiento:")
+
+        if (
+            result["follow_up"] == "Hematología"
+            and result["follow_up_reason"]
+        ):
+
+            lines.append(
+                f'{result["follow_up"]} '
+                f'{result["follow_up_reason"]}'
+            )
+
+        else:
+
+            lines.append(result["follow_up"])
+
+    return "\n".join(lines)
 
 
-            <NumberField
-              label="Ácido fólico"
-              value={patient.folate}
-              onChange={(value) =>
-                updateField(
-                  "folate",
-                  value
-                )
-              }
-              step="0.1"
-            />
+# =========================================================
+# ESTILOS
+# =========================================================
+
+st.markdown(
+    """
+    <style>
+
+    .main-title {
+        background-color: #17365d;
+        color: white;
+        padding: 25px;
+        border-radius: 10px;
+        text-align: center;
+        margin-bottom: 25px;
+    }
+
+    .main-title h1 {
+        margin: 0;
+        font-size: 30px;
+    }
+
+    .main-title p {
+        margin: 6px 0 0 0;
+        font-size: 15px;
+    }
+
+    .section-title {
+        color: #17365d;
+        font-size: 21px;
+        font-weight: 700;
+        margin-top: 10px;
+    }
+
+    .result-box {
+        background-color: #f8fafc;
+        border: 1px solid #dbe3ea;
+        border-radius: 10px;
+        padding: 20px;
+        line-height: 1.6;
+    }
+
+    </style>
+    """,
+    unsafe_allow_html=True
+)
 
 
-            <NumberField
-              label="FG ml/min"
-              value={patient.gfr}
-              onChange={(value) =>
-                updateField(
-                  "gfr",
-                  value
-                )
-              }
-            />
+# =========================================================
+# CABECERA
+# =========================================================
 
-          </div>
-
-        </section>
-
-
-        {/* =================================================
-            SITUACIONES CLÍNICAS
-            ================================================= */}
-
-        <section style={styles.card}>
-
-          <div style={styles.sectionNumber}>
-            3
-          </div>
-
-          <h2 style={styles.sectionTitle}>
-            Situaciones clínicas
-          </h2>
+st.markdown(
+    """
+    <div class="main-title">
+        <h1>Optimización PBM</h1>
+        <p>HCU / SECTOR III</p>
+    </div>
+    """,
+    unsafe_allow_html=True
+)
 
 
-          <CheckBox
-            checked={patient.chemotherapy}
-            onChange={(value) =>
-              updateField(
-                "chemotherapy",
-                value
-              )
-            }
-            text="Quimioterapia (QT)"
-          />
+# =========================================================
+# NUEVO PACIENTE
+# =========================================================
+
+if "result" not in st.session_state:
+    st.session_state.result = None
 
 
-          <CheckBox
-            checked={patient.malabsorption}
-            onChange={(value) =>
-              updateField(
-                "malabsorption",
-                value
-              )
-            }
-            text="Mala absorción digestiva"
-          />
+# =========================================================
+# 1. CIRUGÍA
+# =========================================================
+
+st.markdown(
+    '<div class="section-title">1. Cirugía candidata a optimización</div>',
+    unsafe_allow_html=True
+)
+
+specialty = st.selectbox(
+    "Especialidad quirúrgica",
+    [""] + SPECIALTIES
+)
+
+if specialty:
+
+    procedure = st.selectbox(
+        "Procedimiento",
+        [""] + SURGERIES[specialty]
+    )
+
+else:
+
+    procedure = ""
+
+st.divider()
 
 
-          <div style={styles.subsection}>
-            Enfermedad hematológica
-          </div>
+# =========================================================
+# 2. ANALÍTICA
+# =========================================================
+
+st.markdown(
+    '<div class="section-title">2. Analítica</div>',
+    unsafe_allow_html=True
+)
+
+col1, col2 = st.columns(2)
+
+with col1:
+
+    hb = st.number_input(
+        "Hemoglobina (Hb) g/dL",
+        min_value=0.0,
+        step=0.1,
+        format="%.1f"
+    )
+
+    ferritin = st.number_input(
+        "Ferritina ng/mL",
+        min_value=0.0,
+        step=1.0
+    )
+
+    tsat = st.number_input(
+        "TSAT %",
+        min_value=0.0,
+        step=1.0
+    )
+
+with col2:
+
+    b12 = st.number_input(
+        "Vitamina B12",
+        min_value=0.0,
+        step=1.0
+    )
+
+    folate = st.number_input(
+        "Ácido fólico",
+        min_value=0.0,
+        step=0.1
+    )
+
+    gfr = st.number_input(
+        "FG ml/min",
+        min_value=0.0,
+        step=1.0
+    )
+
+st.divider()
 
 
-          <CheckBox
-            checked={
-              patient.hematologicalDisease
-            }
-            onChange={(value) =>
-              updateField(
-                "hematologicalDisease",
-                value
-              )
-            }
-            text="Enfermedad hematológica conocida"
-          />
+# =========================================================
+# 3. SITUACIONES CLÍNICAS
+# =========================================================
+
+st.markdown(
+    '<div class="section-title">3. Situaciones clínicas</div>',
+    unsafe_allow_html=True
+)
+
+chemotherapy = st.checkbox(
+    "Quimioterapia (QT)"
+)
+
+malabsorption = st.checkbox(
+    "Mala absorción digestiva"
+)
+
+st.markdown("**Enfermedad hematológica**")
+
+hematological_disease = st.checkbox(
+    "Enfermedad hematológica conocida"
+)
+
+suspected_hematological_disease = st.checkbox(
+    "Sospecha de enfermedad hematológica"
+)
+
+st.markdown("**Contraindicaciones del hierro**")
+
+acute_infection = st.checkbox(
+    "Infección aguda"
+)
+
+chronic_infection = st.checkbox(
+    "Infección crónica"
+)
+
+iron_hypersensitivity = st.checkbox(
+    "Hipersensibilidad al hierro"
+)
+
+cirrhosis = st.checkbox(
+    "Cirrosis"
+)
+
+transaminases_above_3x = st.checkbox(
+    "Transaminasas >3×"
+)
+
+st.divider()
 
 
-          <CheckBox
-            checked={
-              patient.suspectedHematologicalDisease
-            }
-            onChange={(value) =>
-              updateField(
-                "suspectedHematologicalDisease",
-                value
-              )
-            }
-            text="Sospecha de enfermedad hematológica"
-          />
+# =========================================================
+# BOTONES
+# =========================================================
+
+col_button1, col_button2 = st.columns([2, 1])
+
+with col_button1:
+
+    calculate = st.button(
+        "CALCULAR CONDUCTA",
+        type="primary",
+        use_container_width=True
+    )
+
+with col_button2:
+
+    new_patient = st.button(
+        "NUEVO PACIENTE",
+        use_container_width=True
+    )
 
 
-          <div style={styles.subsection}>
-            Contraindicaciones del hierro
-          </div>
+# =========================================================
+# NUEVO PACIENTE
+# =========================================================
+
+if new_patient:
+
+    st.session_state.clear()
+
+    st.rerun()
 
 
-          <CheckBox
-            checked={
-              patient.acuteInfection
-            }
-            onChange={(value) =>
-              updateField(
-                "acuteInfection",
-                value
-              )
-            }
-            text="Infección aguda"
-          />
+# =========================================================
+# CALCULAR
+# =========================================================
+
+if calculate:
+
+    patient = {
+
+        "specialty": specialty,
+        "procedure": procedure,
+
+        "hb": str(hb) if hb > 0 else "",
+
+        "ferritin":
+            str(ferritin)
+            if ferritin > 0
+            else "",
+
+        "tsat":
+            str(tsat)
+            if tsat > 0
+            else "",
+
+        "b12":
+            str(b12)
+            if b12 > 0
+            else "",
+
+        "folate":
+            str(folate)
+            if folate > 0
+            else "",
+
+        "gfr":
+            str(gfr)
+            if gfr > 0
+            else "",
+
+        "chemotherapy":
+            chemotherapy,
+
+        "malabsorption":
+            malabsorption,
+
+        "hematological_disease":
+            hematological_disease,
+
+        "suspected_hematological_disease":
+            suspected_hematological_disease,
+
+        "acute_infection":
+            acute_infection,
+
+        "chronic_infection":
+            chronic_infection,
+
+        "iron_hypersensitivity":
+            iron_hypersensitivity,
+
+        "cirrhosis":
+            cirrhosis,
+
+        "transaminases_above_3x":
+            transaminases_above_3x
+    }
+
+    st.session_state.result = calculate_pbm(patient)
 
 
-          <CheckBox
-            checked={
-              patient.chronicInfection
-            }
-            onChange={(value) =>
-              updateField(
-                "chronicInfection",
-                value
-              )
-            }
-            text="Infección crónica"
-          />
+# =========================================================
+# RESULTADO
+# =========================================================
 
+if st.session_state.result:
 
-          <CheckBox
-            checked={
-              patient.ironHypersensitivity
-            }
-            onChange={(value) =>
-              updateField(
-                "ironHypersensitivity",
-                value
-              )
-            }
-            text="Hipersensibilidad al hierro"
-          />
+    result = st.session_state.result
 
+    st.divider()
 
-          <CheckBox
-            checked={
-              patient.cirrhosis
-            }
-            onChange={(value) =>
-              updateField(
-                "cirrhosis",
-                value
-              )
-            }
-            text="Cirrosis"
-          />
+    st.markdown(
+        '<div class="section-title">'
+        'CONDUCTA — COPIAR EN EPISODIO'
+        '</div>',
+        unsafe_allow_html=True
+    )
 
+    if result["error"]:
 
-          <CheckBox
-            checked={
-              patient.transaminasesAbove3x
-            }
-            onChange={(value) =>
-              updateField(
-                "transaminasesAbove3x",
-                value
-              )
-            }
-            text="Transaminasas >3×"
-          />
+        st.error(result["error"])
 
-        </section>
+    else:
 
+        copy_text = build_copy_text(result)
 
-        {/* =================================================
-            BOTONES
-            ================================================= */}
-
-        <div style={styles.buttonRow}>
-
-          <button
-            style={styles.calculateButton}
-            onClick={handleCalculate}
-          >
-            CALCULAR CONDUCTA
-          </button>
-
-
-          <button
-            style={styles.resetButton}
-            onClick={() =>
-              setShowResetConfirm(true)
-            }
-          >
-            NUEVO PACIENTE
-          </button>
-
-        </div>
-
-
-        {/* =================================================
-            RESULTADO
-            ================================================= */}
-
-        {result && (
-
-          <section style={styles.resultCard}>
-
-            {result.error ? (
-
-              <div style={styles.errorBox}>
-                {result.error}
-              </div>
-
-            ) : (
-
-              <>
-                <h2 style={styles.resultTitle}>
-                  CONDUCTA — COPIAR EN EPISODIO
-                </h2>
-
-
-                <div style={styles.copyBox}>
-
-                  <div style={styles.mainText}>
+        st.markdown(
+            f"""
+            <div class="result-box">
+                <strong>
                     OPTIMIZACIÓN PBM HCU/SECTOR III.
-                  </div>
-
-
-                  {result.ironTreatment && (
-
-                    <div style={styles.resultSection}>
-
-                      <strong>
-                        Tratamiento con hierro:
-                      </strong>
-
-                      <div>
-                        {result.ironTreatment}
-                      </div>
-
-                    </div>
-
-                  )}
-
-
-                  {result.b12Treatment && (
-
-                    <div style={styles.resultSection}>
-
-                      <strong>
-                        Vitamina B12:
-                      </strong>
-
-                      <div>
-                        {result.b12Treatment}
-                      </div>
-
-                    </div>
-
-                  )}
-
-
-                  {result.folateTreatment && (
-
-                    <div style={styles.resultSection}>
-
-                      <strong>
-                        Ácido fólico:
-                      </strong>
-
-                      <div>
-                        {result.folateTreatment}
-                      </div>
-
-                    </div>
-
-                  )}
-
-
-                  {result.followUp && (
-
-                    <div style={styles.resultSection}>
-
-                      <strong>
-                        Seguimiento:
-                      </strong>
-
-                      <div>
-
-                        {result.followUp}
-
-                        {result.followUpReason
-                          ? ` ${result.followUpReason}`
-                          : ""
-                        }
-
-                      </div>
-
-                    </div>
-
-                  )}
-
-                </div>
-
-
-                <button
-                  style={styles.copyButton}
-                  onClick={copyToClipboard}
-                >
-
-                  {copied
-                    ? "✓ COPIADO"
-                    : "📋 COPIAR AL PORTAPAPELES"
-                  }
-
-                </button>
-
-              </>
-
-            )}
-
-          </section>
-
-        )}
-
-      </main>
-
-
-      {/* ===================================================
-          MODAL RESET
-          =================================================== */}
-
-      {showResetConfirm && (
-
-        <div style={styles.overlay}>
-
-          <div style={styles.modal}>
-
-            <h2>
-              ¿Nuevo paciente?
-            </h2>
-
-            <p style={styles.modalText}>
-              Se borrarán todos los datos
-              introducidos del paciente actual.
-            </p>
-
-
-            <div style={styles.modalButtons}>
-
-              <button
-                style={styles.cancelButton}
-                onClick={() =>
-                  setShowResetConfirm(false)
-                }
-              >
-                CANCELAR
-              </button>
-
-
-              <button
-                style={styles.confirmResetButton}
-                onClick={resetPatient}
-              >
-                SÍ, NUEVO PACIENTE
-              </button>
-
+                </strong>
+                <br><br>
+                {copy_text.replace(chr(10), '<br>')}
             </div>
-
-          </div>
-
-        </div>
-
-      )}
-
-    </div>
-  );
-}
-
-
-/* =========================================================
-   COMPONENTE CAMPO NUMÉRICO
-   ========================================================= */
-
-function NumberField({
-  label,
-  value,
-  onChange,
-  step = "1"
-}) {
-
-  return (
-
-    <div>
-
-      <label style={styles.label}>
-        {label}
-      </label>
-
-      <input
-        style={styles.input}
-        type="number"
-        step={step}
-        value={value}
-        onChange={(e) =>
-          onChange(e.target.value)
-        }
-      />
-
-    </div>
-  );
-}
-
-
-/* =========================================================
-   COMPONENTE CHECKBOX
-   ========================================================= */
-
-function CheckBox({
-  checked,
-  onChange,
-  text
-}) {
-
-  return (
-
-    <label style={styles.checkbox}>
-
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) =>
-          onChange(e.target.checked)
-        }
-      />
-
-      <span>
-        {text}
-      </span>
-
-    </label>
-  );
-}
-
-
-/* =========================================================
-   ESTILOS
-   ========================================================= */
-
-const styles = {
-
-  app: {
-    minHeight: "100vh",
-    background: "#f3f6f9",
-    color: "#1f2937",
-    fontFamily:
-      "Arial, Helvetica, sans-serif"
-  },
-
-
-  header: {
-    background: "#17365d",
-    color: "white",
-    textAlign: "center",
-    padding: "28px 20px",
-    boxShadow:
-      "0 2px 8px rgba(0,0,0,0.12)"
-  },
-
-
-  headerTitle: {
-    margin: 0,
-    fontSize: "30px"
-  },
-
-
-  headerSubtitle: {
-    marginTop: "7px",
-    fontSize: "15px",
-    opacity: 0.9
-  },
-
-
-  main: {
-    maxWidth: "900px",
-    margin: "30px auto",
-    padding: "0 20px 60px"
-  },
-
-
-  card: {
-    background: "white",
-    borderRadius: "14px",
-    padding: "26px",
-    marginBottom: "20px",
-    boxShadow:
-      "0 3px 12px rgba(0,0,0,0.06)"
-  },
-
-
-  sectionNumber: {
-    display: "inline-flex",
-    width: "32px",
-    height: "32px",
-    borderRadius: "50%",
-    background: "#17365d",
-    color: "white",
-    alignItems: "center",
-    justifyContent: "center",
-    fontWeight: "bold",
-    marginRight: "10px"
-  },
-
-
-  sectionTitle: {
-    display: "inline",
-    fontSize: "21px",
-    verticalAlign: "middle"
-  },
-
-
-  label: {
-    display: "block",
-    fontWeight: "600",
-    marginTop: "20px",
-    marginBottom: "7px",
-    fontSize: "14px"
-  },
-
-
-  input: {
-    width: "100%",
-    padding: "12px",
-    border:
-      "1px solid #cbd5e1",
-    borderRadius: "8px",
-    fontSize: "16px",
-    background: "white",
-    color: "#1f2937",
-    outline: "none"
-  },
-
-
-  grid: {
-    display: "grid",
-    gridTemplateColumns:
-      "repeat(2, minmax(0, 1fr))",
-    gap: "8px 18px"
-  },
-
-
-  checkbox: {
-    display: "flex",
-    alignItems: "center",
-    gap: "10px",
-    marginTop: "14px",
-    fontSize: "15px",
-    cursor: "pointer"
-  },
-
-
-  subsection: {
-    marginTop: "28px",
-    marginBottom: "8px",
-    fontWeight: "700",
-    fontSize: "16px",
-    color: "#17365d"
-  },
-
-
-  buttonRow: {
-    display: "flex",
-    gap: "15px",
-    marginBottom: "25px"
-  },
-
-
-  calculateButton: {
-    flex: 2,
-    border: "none",
-    borderRadius: "9px",
-    padding: "15px",
-    background: "#17365d",
-    color: "white",
-    fontWeight: "700",
-    fontSize: "16px",
-    cursor: "pointer"
-  },
-
-
-  resetButton: {
-    flex: 1,
-    border: "1px solid #cbd5e1",
-    borderRadius: "9px",
-    padding: "15px",
-    background: "white",
-    color: "#374151",
-    fontWeight: "700",
-    fontSize: "15px",
-    cursor: "pointer"
-  },
-
-
-  resultCard: {
-    background: "white",
-    borderRadius: "14px",
-    padding: "26px",
-    marginBottom: "20px",
-    boxShadow:
-      "0 4px 16px rgba(0,0,0,0.08)"
-  },
-
-
-  resultTitle: {
-    marginTop: 0,
-    color: "#17365d",
-    fontSize: "21px"
-  },
-
-
-  copyBox: {
-    background: "#f8fafc",
-    border:
-      "1px solid #dbe3ea",
-    borderRadius: "9px",
-    padding: "22px",
-    lineHeight: "1.6"
-  },
-
-
-  mainText: {
-    fontWeight: "700",
-    fontSize: "16px",
-    marginBottom: "18px"
-  },
-
-
-  resultSection: {
-    marginTop: "18px"
-  },
-
-
-  copyButton: {
-    width: "100%",
-    marginTop: "16px",
-    border: "none",
-    borderRadius: "9px",
-    padding: "15px",
-    background: "#17365d",
-    color: "white",
-    fontWeight: "700",
-    fontSize: "15px",
-    cursor: "pointer"
-  },
-
-
-  errorBox: {
-    background: "#fff4f4",
-    border:
-      "1px solid #f3b5b5",
-    color: "#a61b1b",
-    borderRadius: "8px",
-    padding: "16px",
-    fontWeight: "600"
-  },
-
-
-  overlay: {
-    position: "fixed",
-    inset: 0,
-    background:
-      "rgba(0,0,0,0.45)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: "20px",
-    zIndex: 1000
-  },
-
-
-  modal: {
-    background: "white",
-    borderRadius: "14px",
-    padding: "30px",
-    maxWidth: "430px",
-    width: "100%",
-    boxShadow:
-      "0 10px 40px rgba(0,0,0,0.25)"
-  },
-
-
-  modalText: {
-    lineHeight: "1.5",
-    color: "#4b5563"
-  },
-
-
-  modalButtons: {
-    display: "flex",
-    gap: "10px",
-    marginTop: "25px"
-  },
-
-
-  cancelButton: {
-    flex: 1,
-    padding: "13px",
-    border: "1px solid #cbd5e1",
-    borderRadius: "8px",
-    background: "white",
-    fontWeight: "700",
-    cursor: "pointer"
-  },
-
-
-  confirmResetButton: {
-    flex: 1,
-    padding: "13px",
-    border: "none",
-    borderRadius: "8px",
-    background: "#b91c1c",
-    color: "white",
-    fontWeight: "700",
-    cursor: "pointer"
-  }
-
-};
+            """,
+            unsafe_allow_html=True
+        )
+
+        st.text_area(
+            "Texto para copiar en el episodio:",
+            value=copy_text,
+            height=250
+        )
+
+        st.caption(
+            "Selecciona el texto del cuadro anterior y cópialo "
+            "al episodio clínico."
+        )
