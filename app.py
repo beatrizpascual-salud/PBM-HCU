@@ -199,6 +199,9 @@ def calculate_pbm(patient):
     )
 
     result["iron_contraindicated"] = iron_contraindication
+
+hb = float(patient["hb"])
+
 # -----------------------------------------------------
 # Hb >13 → EXCLUYENTE PARA OPTIMIZACIÓN CON HIERRO
 # -----------------------------------------------------
@@ -210,7 +213,6 @@ if hb > 13:
     )
 
     return result
-
     # -----------------------------------------------------
     # Hb 12,5 - 13
     # -----------------------------------------------------
