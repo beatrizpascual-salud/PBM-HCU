@@ -219,8 +219,12 @@ def calculate_pbm(patient):
             else:
 
                 result["iron_treatment"] = (
-                    "Iniciar hierro oral según pauta."
-                )
+                    "Iniciar Tardyferon 80 mg VO cada 24 h. "
+    "Tragar el comprimido entero, sin masticar, "
+    "preferentemente 1 hora antes o 3 horas después "
+    "de las comidas. Separar al menos 2 horas de "
+    "café, té, leche y lácteos."
+)
 
             result["episode_required"] = True
 
