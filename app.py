@@ -216,14 +216,6 @@ def selected_text(value):
 def calculate_pbm(p):
     """
     Algoritmo PBM acordado.
-
-    Prioridades:
-    1. Validación.
-    2. B12 y ácido fólico son independientes del hierro.
-    3. Enfermedad hematológica conocida o sospecha:
-       derivación directa a Hematología y no se pauta hierro.
-    4. Contraindicaciones del hierro.
-    5. Algoritmo según Hb.
     """
 
     r = {
@@ -267,18 +259,18 @@ def calculate_pbm(p):
 
         if b12 < 100:
             r["b12_treatment"] = (
-                "Vitamina B12 1 mg VO durante 7 días, posteriormente "
-                "1 mg VO cada 8 días durante 4 semanas, después "
-                "1 mg VO cada 48 h durante 4 semanas y posteriormente "
-                "1 mg VO/mes. Continuar hasta nuevo control analítico "
+                "Vitamina B12 1 mg vía oral durante 7 días, posteriormente "
+                "1 mg vía oral cada 8 días durante 4 semanas, después "
+                "1 mg vía oral cada 48 h durante 4 semanas y posteriormente "
+                "1 mg vía oral/mes. Continuar hasta nuevo control analítico "
                 "por su médico de Atención Primaria."
             )
 
         elif 100 <= b12 <= 190:
             r["b12_treatment"] = (
-                "Vitamina B12 1 mg VO cada 8 días durante 4 semanas, "
-                "posteriormente 1 mg VO cada 48 h durante 4 semanas "
-                "y posteriormente 1 mg VO/mes. Continuar hasta nuevo "
+                "Vitamina B12 1 mg vía oral cada 8 días durante 4 semanas, "
+                "posteriormente 1 mg vía oral cada 48 h durante 4 semanas "
+                "y posteriormente 1 mg vía oral/mes. Continuar hasta nuevo "
                 "control analítico por su médico de Atención Primaria."
             )
 
@@ -291,14 +283,14 @@ def calculate_pbm(p):
 
         if folate < 2:
             r["folate_treatment"] = (
-                "Ácido fólico 15 mg VO/24 h durante 3 días, "
-                "posteriormente 5 mg VO/24 h. Continuar hasta nuevo "
+                "Ácido fólico 15 mg vía oral/24 h durante 3 días, "
+                "posteriormente 5 mg vía oral/24 h. Continuar hasta nuevo "
                 "control analítico por su médico de Atención Primaria."
             )
 
         elif 2 <= folate <= 3:
             r["folate_treatment"] = (
-                "Ácido fólico 5 mg VO/24 h. Continuar hasta nuevo "
+                "Ácido fólico 5 mg vía oral/24 h. Continuar hasta nuevo "
                 "control analítico por su médico de Atención Primaria."
             )
 
@@ -329,7 +321,6 @@ def calculate_pbm(p):
 
     # -----------------------------------------------------
     # Hb >= 13
-    # 13 g/dL ya se considera NO candidato.
     # -----------------------------------------------------
 
     if hb >= 13:
@@ -374,21 +365,18 @@ def calculate_pbm(p):
 
         else:
             r["iron_treatment"] = (
-                "Iniciar Tardyferon 80 mg VO cada 24 h. Tragar el "
+                "Iniciar Tardyferon 80 mg vía oral cada 24 h. Tragar el "
                 "comprimido entero, sin masticar, preferentemente "
                 "1 hora antes o 3 horas después de las comidas. "
                 "Separar al menos 2 horas de café, té, leche y lácteos."
             )
             r["episode_required"] = True
 
-        # Hb 12,5–<13: siempre Anestesia telemática
         r["follow_up"] = "Anestesia telemática"
         return r
 
     # -----------------------------------------------------
     # Hb <12,5
-    # Incluye 11–<12,5 y <11.
-    # Requiere TSAT + ferritina.
     # -----------------------------------------------------
 
     if p["ferritin"] in ("", None) or p["tsat"] in ("", None):
@@ -403,7 +391,6 @@ def calculate_pbm(p):
 
     # -----------------------------------------------------
     # SITUACIÓN DISCORDANTE
-    # TSAT >=30 + ferritina <100
     # -----------------------------------------------------
 
     if tsat >= 30 and ferritin < 100:
@@ -414,20 +401,11 @@ def calculate_pbm(p):
             "caso clínico. En caso de duda, derivar a Hematología."
         )
 
-    # -----------------------------------------------------
-    # CONTRAINDICACIÓN DEL HIERRO
-    # -----------------------------------------------------
-
     elif r["iron_contraindicated"]:
         r["iron_treatment"] = (
             "Paciente con contraindicación para el tratamiento "
             "con hierro."
         )
-
-    # -----------------------------------------------------
-    # INDICACIÓN DE HIERRO
-    # TSAT <30 % O ferritina <100 ng/mL
-    # -----------------------------------------------------
 
     else:
         iron_indication = tsat < 30 or ferritin < 100
@@ -520,7 +498,7 @@ def calculate_pbm(p):
 
 
 # =========================================================
-# TEXTO CLÍNICO
+# TEXTO CLÍNICO (EPISODIO)
 # =========================================================
 
 def build_copy_text(patient, result):
@@ -534,15 +512,12 @@ def build_copy_text(patient, result):
         f"Hb: {fmt(patient['hb'])} g/dL.",
     ]
 
-    # Enfermedad hematológica: incluir metabolismo del hierro
     if patient["hematological_condition"]:
         if patient["ferritin"] not in ("", None):
             lines.append(f"Ferritina: {fmt(patient['ferritin'], 0)} ng/mL.")
         if patient["tsat"] not in ("", None):
             lines.append(f"TSAT: {fmt(patient['tsat'], 0)} %.")
 
-    # Si se va a tratar con hierro o existe contraindicación/
-    # situación analítica relevante, mostrar metabolismo del hierro.
     if (
         result["episode_required"]
         or result["iron_contraindicated"]
@@ -553,7 +528,6 @@ def build_copy_text(patient, result):
         if patient["tsat"] not in ("", None):
             lines.append(f"TSAT: {fmt(patient['tsat'], 0)} %.")
 
-    # B12
     if result["b12_treatment"]:
         lines.extend(
             [
@@ -564,7 +538,6 @@ def build_copy_text(patient, result):
             ]
         )
 
-    # Ácido fólico
     if result["folate_treatment"]:
         lines.extend(
             [
@@ -575,7 +548,6 @@ def build_copy_text(patient, result):
             ]
         )
 
-    # Enfermedad hematológica
     if patient["hematological_condition"]:
         lines.extend(
             [
@@ -586,7 +558,6 @@ def build_copy_text(patient, result):
             ]
         )
 
-    # QT
     if patient["chemotherapy"]:
         lines.extend(
             [
@@ -595,7 +566,6 @@ def build_copy_text(patient, result):
             ]
         )
 
-    # Contraindicación hierro
     if result["iron_contraindicated"]:
         lines.extend(
             [
@@ -604,7 +574,6 @@ def build_copy_text(patient, result):
             ]
         )
 
-    # Situación discordante
     if result["discordant_iron"]:
         lines.extend(
             [
@@ -616,7 +585,6 @@ def build_copy_text(patient, result):
             ]
         )
 
-    # Tratamiento hierro
     if result["iron_treatment"]:
         lines.extend(
             [
@@ -626,7 +594,6 @@ def build_copy_text(patient, result):
             ]
         )
 
-    # Seguimiento
     if result["follow_up"]:
         lines.extend(
             [
@@ -643,7 +610,7 @@ def build_copy_text(patient, result):
 
 
 # =========================================================
-# PDF
+# GENERADOR PDF
 # =========================================================
 
 def make_pdf(title, paragraphs, patient=None):
@@ -665,33 +632,33 @@ def make_pdf(title, paragraphs, patient=None):
     title_style = ParagraphStyle(
         "PBMTitle",
         parent=styles["Title"],
-        fontSize=19,
-        leading=23,
+        fontSize=18,
+        leading=22,
         alignment=TA_CENTER,
         textColor=colors.HexColor("#17365D"),
-        spaceAfter=14,
+        spaceAfter=10,
     )
     heading_style = ParagraphStyle(
         "PBMHeading",
         parent=styles["Heading2"],
-        fontSize=13,
-        leading=16,
+        fontSize=12,
+        leading=15,
         textColor=colors.HexColor("#17365D"),
         spaceBefore=10,
-        spaceAfter=6,
+        spaceAfter=5,
     )
     body_style = ParagraphStyle(
         "PBMBody",
         parent=styles["BodyText"],
-        fontSize=10.5,
-        leading=15,
-        spaceAfter=7,
+        fontSize=10,
+        leading=14,
+        spaceAfter=6,
     )
 
     story = [
         Paragraph(escape(title), title_style),
         Paragraph(
-            "Optimización PBM · HCU / SECTOR III",
+            "Optimización PBM · Hospital Clínico Universitario",
             ParagraphStyle(
                 "Sub",
                 parent=body_style,
@@ -699,7 +666,7 @@ def make_pdf(title, paragraphs, patient=None):
                 textColor=colors.HexColor("#555555"),
             ),
         ),
-        Spacer(1, 8),
+        Spacer(1, 10),
     ]
 
     for item in paragraphs:
@@ -764,76 +731,115 @@ def clinical_pdf(patient, result):
     return make_pdf("Informe de Optimización PBM", paragraphs, patient)
 
 
+# =========================================================
+# INFORMACIÓN AL PACIENTE (VERSIÓN DEFINITIVA)
+# =========================================================
+
 def patient_information_pdf(patient, result):
-    treatment = result.get("iron_treatment") or "No se ha indicado tratamiento con hierro."
+    paragraphs = []
 
-    if result["hematology_direct"]:
-        next_step = (
-            "En su caso es necesaria una valoración por Hematología. "
-            "El equipo médico le indicará los siguientes pasos."
-        )
-    elif result["follow_up"] == "Anestesia telemática":
-        next_step = (
-            "El seguimiento se realizará por el equipo de Anestesia "
-            "mediante seguimiento telemático."
-        )
-    else:
-        next_step = (
-            "El seguimiento se realizará por el servicio de Hematología."
-        )
+    # 1. Cabecera y Por qué
+    paragraphs.append(("heading", "¿Por qué estamos haciendo esto?"))
+    paragraphs.append((
+        "body",
+        "Antes de una cirugía es importante que su organismo llegue en las mejores condiciones posibles.\n\n"
+        "En sus análisis hemos identificado algunos valores que podemos mejorar antes de la intervención. "
+        "El tratamiento que le hemos indicado tiene como objetivo ayudar a mejorar estos valores y favorecer una buena recuperación después de la cirugía."
+    ))
 
-    paragraphs = [
-        ("heading", "Bienvenida"),
-        (
+    # 2. Plan Personalizado
+    paragraphs.append(("heading", "👤 Su plan personalizado"))
+    paragraphs.append(("body", f"Cirugía prevista: {patient['procedure']}"))
+
+    iron_tx = result.get("iron_treatment") or ""
+
+    # Ferinject
+    if "Ferinject" in iron_tx:
+        paragraphs.append(("heading", "💉 Hierro intravenoso — Ferinject"))
+        paragraphs.append((
             "body",
-            "Antes de una intervención quirúrgica, preparar adecuadamente "
-            "la sangre es una parte importante de los cuidados previos a "
-            "la cirugía. El objetivo es llegar a la intervención en las "
-            "mejores condiciones posibles y favorecer una recuperación adecuada.",
-        ),
-        ("heading", "¿Qué hemos encontrado?"),
-        (
+            "El hierro es necesario para fabricar hemoglobina y glóbulos rojos.\n"
+            "En su caso se ha indicado hierro intravenoso para aportar hierro al organismo y ayudar a mejorar sus niveles antes de la cirugía.\n\n"
+            "¿Dónde se administrará?\n"
+            "Banco de Sangre – Servicio de Hematología-Transfusiones\n"
+            "3.ª planta, Edificio de Consultas Externas\n"
+            "Hospital Clínico Universitario\n"
+            "☎ 976 765 700\n\n"
+            "Deberá acudir en la fecha y hora que le indique el equipo médico."
+        ))
+
+    # Venofer
+    elif "Venofer" in iron_tx:
+        paragraphs.append(("heading", "💉 Hierro intravenoso — Venofer"))
+        paragraphs.append((
             "body",
-            f"En sus análisis se ha valorado la hemoglobina y, cuando corresponde, "
-            f"los parámetros relacionados con el metabolismo del hierro y las vitaminas. "
-            f"Su hemoglobina es de {fmt(patient['hb'])} g/dL.",
-        ),
-        ("heading", "¿Qué tratamiento se ha indicado?"),
-        ("body", treatment),
-        ("heading", "¿Por qué es importante?"),
-        (
+            "El hierro es necesario para fabricar hemoglobina y glóbulos rojos.\n"
+            "En su caso se ha indicado hierro intravenoso para aportar hierro al organismo y ayudar a mejorar sus niveles antes de la cirugía.\n\n"
+            "¿Dónde se administrará?\n"
+            "Banco de Sangre – Servicio de Hematología-Transfusiones\n"
+            "3.ª planta, Edificio de Consultas Externas\n"
+            "Hospital Clínico Universitario\n"
+            "☎ 976 765 700\n\n"
+            "Deberá acudir en la fecha y hora que le indique el equipo médico."
+        ))
+
+    # Tardyferon
+    elif "Tardyferon" in iron_tx:
+        paragraphs.append(("heading", "💊 Hierro por vía oral — Tardyferon"))
+        paragraphs.append((
             "body",
-            "El objetivo de la optimización preoperatoria es corregir, cuando "
-            "es posible, alteraciones que puedan influir en la anemia y ayudar "
-            "a reducir la necesidad de transfusión durante o después de la cirugía.",
-        ),
-        ("heading", "¿Qué tengo que hacer ahora?"),
-        ("body", next_step),
-        ("heading", "Información importante"),
-        (
+            "El hierro es necesario para fabricar hemoglobina y glóbulos rojos.\n"
+            "En su caso se ha indicado tratamiento con hierro por vía oral mediante Tardyferon.\n\n"
+            "¿Cómo debo tomarlo?\n"
+            "Tardyferon 80 mg por vía oral cada 24 horas.\n"
+            "• Tragar el comprimido entero, sin masticar, preferentemente 1 hora antes o 3 horas después de las comidas.\n"
+            "• Separar la toma al menos 2 horas del consumo de café, té, leche y lácteos.\n\n"
+            "El tratamiento se ha añadido a su receta electrónica y puede retirarlo en su farmacia habitual.\n"
+            "Debe continuar el tratamiento hasta que se realice un nuevo control analítico por su médico de Atención Primaria."
+        ))
+
+    # Vitamina B12
+    if result.get("b12_treatment"):
+        paragraphs.append(("heading", "💊 Vitamina B12"))
+        paragraphs.append((
             "body",
-            "Si se le ha indicado hierro intravenoso, recibirá instrucciones "
-            "sobre el lugar y el momento de administración. Si se le ha indicado "
-            "tratamiento oral, siga exactamente la pauta prescrita.",
-        ),
-        ("heading", "¿Cuándo comprobaremos el resultado?"),
-        (
+            "La vitamina B12 es fundamental para la correcta formación de los glóbulos rojos y para el funcionamiento normal del organismo.\n"
+            "En sus análisis se han detectado niveles bajos de vitamina B12, por lo que se le ha indicado tratamiento.\n\n"
+            f"Su tratamiento:\n{result['b12_treatment']}\n\n"
+            "El tratamiento se ha añadido a su receta electrónica y puede retirarlo en su farmacia habitual.\n"
+            "Debe continuar el tratamiento hasta que se realice un nuevo control analítico por su médico de Atención Primaria."
+        ))
+
+    # Ácido Fólico
+    if result.get("folate_treatment"):
+        paragraphs.append(("heading", "💊 Ácido fólico"))
+        paragraphs.append((
             "body",
-            "La respuesta al tratamiento se valorará mediante el seguimiento "
-            "y los controles analíticos que determine su equipo médico.",
-        ),
-        ("heading", "Recuerde"),
-        (
-            "body",
-            "No modifique ni suspenda el tratamiento por su cuenta. Ante cualquier "
-            "duda, consulte con el equipo sanitario responsable de su seguimiento.",
-        ),
-    ]
-    return make_pdf(
-        "Preparación antes de su cirugía",
-        paragraphs,
-        patient,
-    )
+            "El ácido fólico es fundamental para la correcta formación de los glóbulos rojos.\n"
+            "En sus análisis se han detectado niveles bajos de ácido fólico, por lo que se le ha indicado tratamiento.\n\n"
+            f"Su tratamiento:\n{result['folate_treatment']}\n\n"
+            "El tratamiento se ha añadido a su receta electrónica y puede retirarlo en su farmacia habitual.\n"
+            "Debe continuar el tratamiento hasta que se realice un nuevo control analítico por su médico de Atención Primaria."
+        ))
+
+    # 3. Qué ocurre después
+    paragraphs.append(("heading", "📅 ¿Qué ocurre después?"))
+    paragraphs.append((
+        "body",
+        "El objetivo es que su organismo tenga tiempo para aprovechar el tratamiento antes de la intervención. "
+        "El equipo médico realizará el seguimiento necesario y le indicará cuándo debe realizarse el siguiente control analítico.\n\n"
+        "Si la cirugía se realiza antes del siguiente control, siga las indicaciones de su equipo médico y continúe el tratamiento que se le haya indicado."
+    ))
+
+    # 4. Cierre
+    paragraphs.append(("heading", "❤️ Estamos preparando su cirugía con usted"))
+    paragraphs.append((
+        "body",
+        "El objetivo de este tratamiento es ayudarle a llegar a la intervención en las mejores condiciones posibles y favorecer una buena recuperación.\n\n"
+        "Si tiene alguna duda sobre el tratamiento indicado, consulte con su equipo médico."
+    ))
+
+    return make_pdf("🩸 PREPARACIÓN ANTES DE SU CIRUGÍA", paragraphs, patient)
 
 
 # =========================================================
@@ -867,10 +873,6 @@ st.markdown(
         padding:18px;
         line-height:1.6;
         white-space:pre-wrap;
-    }
-    .small-note {
-        color:#666;
-        font-size:13px;
     }
     </style>
     """,
@@ -1092,8 +1094,6 @@ if st.session_state.result:
             height=420,
         )
 
-        # Copiar al portapapeles mediante JavaScript.
-        # El botón funciona en navegadores compatibles.
         import streamlit.components.v1 as components
 
         components.html(
