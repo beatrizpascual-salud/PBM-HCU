@@ -692,13 +692,24 @@ def clinical_pdf(patient, result):
 def patient_information_pdf(patient, result):
     paragraphs = []
 
-    # 1. Cabecera y Por qué
-    paragraphs.append(("heading", "¿Por qué estamos haciendo esto?"))
+    # 1. Introducción PBM (Texto estándar para todos los pacientes)
+    paragraphs.append(("heading", "Optimización y Cuidado de la Sangre (Programa PBM)"))
     paragraphs.append((
         "body",
-        "Antes de una cirugía es importante que su organismo llegue en las mejores condiciones posibles.\n"
-        "En sus análisis hemos identificado algunos valores que podemos mejorar antes de la intervención. "
-        "El tratamiento que le hemos indicado tiene como objetivo ayudar a mejorar estos valores y favorecer una buena recuperación después de la cirugía."
+        "Para garantizar la máxima seguridad y favorecer una recuperación más rápida y cómoda tras la cirugía, "
+        "en este hospital aplicamos de forma habitual el programa de Optimización Preoperatoria de la Sangre del Paciente "
+        "(conocido por sus siglas en inglés como PBM, Patient Blood Management). Estas medidas forman parte de la práctica "
+        "médica habitual y de los protocolos de calidad del hospital para garantizar una atención óptima, más segura y personalizada."
+    ))
+
+    paragraphs.append(("heading", "¿En qué consiste?"))
+    paragraphs.append((
+        "body",
+        "• Optimización preoperatoria: Significa preparar y poner a punto su organismo antes de la intervención. "
+        "Durante la consulta previa, evaluamos sus niveles de hierro y hemoglobina (glóbulos rojos) para detectar si padece anemia. "
+        "Si es necesario, se le administrará un tratamiento para corregir y subir sus niveles antes de la operación.\n\n"
+        "• Estrategia PBM (Cuidado de la sangre): Es un conjunto de medidas preventivas que aplicamos antes, durante y después "
+        "de la cirugía para cuidar de su propia sangre, minimizar la pérdida sanguínea y reducir la necesidad de transfusiones."
     ))
 
     # 2. Plan Personalizado
