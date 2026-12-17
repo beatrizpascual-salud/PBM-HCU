@@ -7,6 +7,7 @@ from html import escape
 
 import streamlit as st
 
+# Optional dependencies used for reports/export
 try:
     import pandas as pd
 except ImportError:
@@ -19,7 +20,7 @@ except ImportError:
 
 try:
     from reportlab.lib import colors
-    from reportlab.lib.enums import TA_CENTER
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import cm
@@ -38,12 +39,12 @@ except ImportError:
 
 
 # =========================================================
-# CONFIGURACION
+# CONFIGURACIÓN
 # =========================================================
 
 st.set_page_config(
-    page_title="Optimizacion PBM HCU / SECTOR III",
-    page_icon=":blood_drop:",
+    page_title="Optimización PBM HCU / SECTOR III",
+    page_icon="🩸",
     layout="centered",
 )
 
@@ -54,33 +55,44 @@ ADMIN_PASSWORD = st.secrets.get(
 
 
 # =========================================================
-# CIRUGIAS CANDIDATAS
+# CIRUGÍAS CANDIDATAS
 # =========================================================
 
 SURGERIES = {
-    "Cirugia General": [
+    "Cirugía General": [
         "Neoplasias digestivas",
-        "Obesidad morbida",
+        "Obesidad mórbida",
         "Hemorroides",
         "Eventraciones gigantes",
         "Sarcomas",
-        "Colectomias por enfermedad inflamatoria",
+        "Colectomías por enfermedad inflamatoria",
     ],
-    "Cirugia ORL": [
-        "Faringectomia y Laringectomia +/- Vaciamiento Cervical",
+    "Cirugía ORL": [
+        "Faringectomía y Laringectomía +/- Vaciamiento Cervical",
     ],
-    "Cirugia Urologica": [
-        "Cistectomia radical",
-        "Prostatectomia",
+    "Cirugía Urológica": [
+        "Cistectomía radical",
+        "Prostatectomía",
         "RTUs",
     ],
-    "Cirugia Ginecologica": [
-        "Histerectomia",
-        "Vulvectomia",
-        "Miomectomia",
+    "Cirugía Ginecológica": [
+        "Histerectomía",
+        "Vulvectomía",
+        "Miomectomía",
+        "Cirugía oncológica mayor",
     ],
     "Unidad de Mama": [
-        "Mastectomia",
+        "Mastectomía",
+    ],
+    "Cirugía Vascular": [
+        "Amputaciones mayores",
+        "Desarticulaciones",
+        "Cirugía abierta de aorta abdominal o del sector iliofemoral",
+        "Procedimientos endovasculares por disección/aneurismas aórticos: EVAR, TEVAR, FEVAR, BEVAR",
+        "Revascularización de miembros inferiores o superiores (bypass)",
+    ],
+    "Cardiología": [
+        "Implante de TAVI",
     ],
 }
 
@@ -149,12 +161,12 @@ def save_patient(patient, result):
             patient["sex"],
             patient["specialty"],
             patient["procedure"],
-            patient["hb"] if patient["hb"] is not None else None,
-            patient["ferritin"] if patient["ferritin"] is not None else None,
-            patient["tsat"] if patient["tsat"] is not None else None,
-            patient["b12"] if patient["b12"] is not None else None,
-            patient["folate"] if patient["folate"] is not None else None,
-            patient["gfr"] if patient["gfr"] is not None else None,
+            patient["hb"] or None,
+            patient["ferritin"] or None,
+            patient["tsat"] or None,
+            patient["b12"] or None,
+            patient["folate"] or None,
+            patient["gfr"] or None,
             int(patient["chemotherapy"]),
             int(patient["malabsorption"]),
             int(patient["hematological_condition"]),
@@ -166,10 +178,7 @@ def save_patient(patient, result):
             result.get("b12_treatment") or "",
             result.get("folate_treatment") or "",
             result.get("follow_up") or "",
-            " ".join(
-                result.get("follow_up_reasons", [])
-                + result.get("hematology_referral_reasons", [])
-            ),
+            " ".join(result.get("follow_up_reasons", [])),
         ),
     )
     conn.commit()
@@ -195,16 +204,16 @@ def export_database():
 
 def fmt(value, decimals=1):
     if value is None or value == "":
-        return "-"
+        return "—"
     return f"{float(value):.{decimals}f}"
 
 
 def _ferinject_text(dose_mg, blood_bank_10_15_days=False, single_dose_no_followup=False):
     msg = f"<b>Administrar Ferinject {dose_mg} mg IV por el Banco de Sangre.</b>"
     if blood_bank_10_15_days:
-        msg += " <b>Citar en Banco de Sangre a los 10-15 dias.</b>"
+        msg += " <b>Citar en Banco de Sangre a los 10–15 días.</b>"
     if single_dose_no_followup:
-        msg += " Dosis unica - no precisa seguimiento."
+        msg += " Dosis única - no precisa seguimiento."
     return msg
 
 
@@ -215,16 +224,15 @@ def strip_bold_tags(text):
 def bold_text_to_safe_html(text):
     escaped = escape(text)
     escaped = escaped.replace("&lt;b&gt;", "<b>").replace("&lt;/b&gt;", "</b>")
-    return escaped.replace("\n", "<br>")
+    return escaped.replace("\n", "<br/>")
 
 
 # =========================================================
-# ALGORITMO CLINICO
+# ALGORITMO CLÍNICO
 # =========================================================
 
 
 def calculate_pbm(p):
-    """Aplica el algoritmo PBM vigente, sin seguimiento por Anestesia telematica."""
     r = {
         "iron_treatment": None,
         "b12_treatment": None,
@@ -232,7 +240,6 @@ def calculate_pbm(p):
         "follow_up": None,
         "follow_up_reasons": [],
         "hematology_direct": False,
-        "hematology_referral_reasons": [],
         "iron_contraindicated": False,
         "episode_required": False,
         "excluded_iron": False,
@@ -240,82 +247,89 @@ def calculate_pbm(p):
         "error": None,
     }
 
-    if not p.get("specialty"):
-        r["error"] = "Seleccionar la especialidad quirurgica."
+    if not p["specialty"]:
+        r["error"] = "Seleccionar la especialidad quirúrgica."
         return r
-    if not p.get("procedure"):
-        r["error"] = "Seleccionar el procedimiento quirurgico."
+
+    if not p["procedure"]:
+        r["error"] = "Seleccionar el procedimiento quirúrgico."
         return r
-    if p.get("hb") in ("", None):
+
+    if p["hb"] in ("", None):
         r["error"] = "Introducir la Hb."
         return r
 
     hb = float(p["hb"])
 
-    # Tratamiento de déficits de B12 y folato independiente de la rama del hierro.
-    if p.get("b12") not in ("", None):
+    # Valoración de Vitamina B12
+    if p["b12"] not in ("", None):
         b12 = float(p["b12"])
+
         if b12 < 100:
             r["b12_treatment"] = (
-                "<b>Vitamina B12 1 mg via oral/24 h durante 7 dias</b>, posteriormente "
-                "1 mg via oral/48 h durante 4 semanas y 1 mg via oral 1 vez al mes. "
-                "Se le ha pautado en la receta electronica y debe continuar el "
-                "tratamiento hasta un nuevo control analitico por su medico de "
-                "Atencion Primaria."
+                "<b>Vitamina B12 1 mg vía oral/24 h durante 7 días</b>, posteriormente "
+                "1 mg vía oral/48 h durante 4 semanas y 1 mg vía oral 1 vez al mes. "
+                "Se le ha pautado en la receta electrónica y debe continuar el "
+                "tratamiento hasta un nuevo control analítico por su médico de "
+                "Atención Primaria."
             )
+
         elif 100 <= b12 <= 180:
             r["b12_treatment"] = (
-                "<b>Vitamina B12 1 mg via oral/24 h durante 3 dias</b>, posteriormente "
-                "1 mg via oral/48 h durante 4 semanas y 1 mg via oral 1 vez al mes. "
-                "Se le ha pautado en la receta electronica y debe continuar el "
-                "tratamiento hasta un nuevo control analitico por su medico de "
-                "Atencion Primaria."
+                "<b>Vitamina B12 1 mg vía oral/24 h durante 3 días</b>, posteriormente "
+                "1 mg vía oral/48 h durante 4 semanas y 1 mg vía oral 1 vez al mes. "
+                "Se le ha pautado en la receta electrónica y debe continuar el "
+                "tratamiento hasta un nuevo control analítico por su médico de "
+                "Atención Primaria."
             )
 
-    if p.get("folate") not in ("", None):
+    # Valoración de Ácido fólico
+    if p["folate"] not in ("", None):
         folate = float(p["folate"])
+
         if folate < 2:
             r["folate_treatment"] = (
-                "<b>Acido folico 15 mg via oral/24 h durante 3 dias</b>, "
-                "posteriormente 5 mg via oral/24 h. Se le ha pautado en la receta "
-                "electronica y debe continuar el tratamiento hasta un nuevo control "
-                "analitico por su medico de Atencion Primaria."
-            )
-        elif 2 <= folate <= 3:
-            r["folate_treatment"] = (
-                "<b>Acido folico 5 mg via oral/24 h.</b> Se le ha pautado en la receta "
-                "electronica y debe continuar el tratamiento hasta un nuevo control "
-                "analitico por su medico de Atencion Primaria."
+                "<b>Ácido fólico 15 mg vía oral/24 h durante 3 días</b>, "
+                "posteriormente 5 mg vía oral/24 h. Se le ha pautado en la receta "
+                "electrónica y debe continuar el tratamiento hasta un nuevo control "
+                "analítico por su médico de Atención Primaria."
             )
 
-    if p.get("hematological_condition"):
+        elif 2 <= folate <= 3:
+            r["folate_treatment"] = (
+                "<b>Ácido fólico 5 mg vía oral/24 h.</b> Se le ha pautado en la receta "
+                "electrónica y debe continuar el tratamiento hasta un nuevo control "
+                "analítico por su médico de Atención Primaria."
+            )
+
+    # Enfermedad hematológica conocida o sospecha
+    if p["hematological_condition"]:
         r["hematology_direct"] = True
-        r["iron_treatment"] = "<b>Derivar directamente a Hematologia para valoracion.</b>"
-        r["hematology_referral_reasons"].append(
-            "Enfermedad hematologica conocida o sospecha."
-        )
+        r["follow_up"] = "Hematología"
+        r["iron_treatment"] = "<b>Derivar directamente a Hematología para valoración.</b>"
         return r
 
     r["iron_contraindicated"] = any(
         [
-            p.get("infection", False),
-            p.get("iron_hypersensitivity", False),
-            p.get("cirrhosis", False),
-            p.get("transaminases_above_3x", False),
+            p["infection"],
+            p["iron_hypersensitivity"],
+            p["cirrhosis"],
+            p["transaminases_above_3x"],
         ]
     )
 
+    # Hb > 13 g/dL
     if hb > 13:
         r["excluded_iron"] = True
         r["iron_treatment"] = (
-            "Paciente con Hb >13 g/dL, no candidato a optimizacion "
-            "con hierro segun protocolo."
+            "Paciente con Hb >13 g/dL, no candidato a optimización "
+            "con hierro según protocolo."
         )
         return r
 
-    if p.get("ferritin") in ("", None) or p.get("tsat") in ("", None):
+    if p["ferritin"] in ("", None) or p["tsat"] in ("", None):
         r["error"] = (
-            "Para evaluar la optimizacion con hierro es necesario introducir "
+            "Para evaluar la optimización con hierro es necesario introducir "
             "ferritina y TSAT."
         )
         return r
@@ -323,136 +337,136 @@ def calculate_pbm(p):
     ferritin = float(p["ferritin"])
     tsat = float(p["tsat"])
 
-    # Hb entre 11 y 13 g/dL.
+    # Rama Hb 11 - 13 g/dL
     if 11 <= hb <= 13:
         if not (tsat < 30 or ferritin < 100):
             r["excluded_iron"] = True
-            r["iron_treatment"] = "No candidato a optimizacion con hierro."
-        elif r["iron_contraindicated"]:
+            r["iron_treatment"] = "No candidato a optimización con hierro."
+            r["follow_up"] = "Anestesia telemática"
+            return r
+
+        if r["iron_contraindicated"]:
             r["iron_treatment"] = (
-                "<b>Paciente con contraindicacion para el tratamiento con hierro.</b>"
+                "<b>Paciente con contraindicación para el tratamiento con hierro.</b>"
             )
-        elif hb <= 12.5:
+            r["follow_up"] = "Anestesia telemática"
+            return r
+
+        # Subrama Hb 11 - 12,5 g/dL
+        if hb <= 12.5:
             if tsat < 20:
                 if ferritin < 200:
                     r["iron_treatment"] = _ferinject_text(
                         1000, blood_bank_10_15_days=True
                     )
-                    r["follow_up"] = "Citar en Banco de Sangre (seguimiento por Hematologia)"
                     r["episode_required"] = True
                 else:
-                    r["iron_treatment"] = _ferinject_text(
-                        500, single_dose_no_followup=True
-                    )
-                    r["follow_up"] = "Dosis unica: no precisa seguimiento"
+                    r["iron_treatment"] = _ferinject_text(500)
                     r["episode_required"] = True
             elif 20 <= tsat <= 30:
                 r["iron_treatment"] = _ferinject_text(
                     500, single_dose_no_followup=True
                 )
-                r["follow_up"] = "Dosis unica: no precisa seguimiento"
                 r["episode_required"] = True
             else:
                 r["iron_treatment"] = (
-                    "Valorar con Hematologia segun perfil ferrico y situacion clinica."
+                    "Valorar con Hematología según perfil férrico y situación clínica."
                 )
+
+        # Subrama Hb 12,6 - 13 g/dL
         else:
             if ferritin < 500:
-                if p.get("malabsorption"):
-                    r["iron_treatment"] = _ferinject_text(
-                        500, single_dose_no_followup=True
-                    )
-                    r["follow_up"] = "Dosis unica: no precisa seguimiento"
+                if p["malabsorption"]:
+                    r["iron_treatment"] = _ferinject_text(500)
                     r["episode_required"] = True
                 else:
                     r["iron_treatment"] = (
-                        "<b>Fe oral hasta IQ: Ferbisol 1 comp al dia en desayuno "
-                        "con zumo de naranja sin lacteos.</b> Se le ha pautado en la "
-                        "receta electronica. Si no lo tolera: Fisiogen Ferro Forte "
+                        "Fe oral hasta IQ: <b>Ferbisol 1 comp al día en desayuno "
+                        "con zumo de naranja sin lácteos.</b> Se le ha pautado en la "
+                        "receta electrónica y debe continuar el tratamiento hasta "
+                        "un nuevo control analítico por su médico de Atención "
+                        "Primaria. Si no lo tolera: Fisiogen Ferro Forte "
                         "(no financiado)."
                     )
-                    r["follow_up"] = "Hierro oral hasta IQ"
-            elif tsat < 20:
-                r["iron_treatment"] = (
-                    "<b>Fe oral hasta IQ.</b> Se le ha pautado en la receta "
-                    "electronica."
-                )
-                r["follow_up"] = "Hierro oral hasta IQ"
             else:
-                r["excluded_iron"] = True
-                r["iron_treatment"] = "No candidato a optimizacion con hierro."
+                if tsat < 20:
+                    r["iron_treatment"] = (
+                        "<b>Fe oral hasta IQ.</b> Se le ha pautado en la receta "
+                        "electrónica y debe continuar el tratamiento hasta un "
+                        "nuevo control analítico por su médico de Atención "
+                        "Primaria."
+                    )
+                else:
+                    r["excluded_iron"] = True
+                    r["iron_treatment"] = "No candidato a optimización con hierro."
 
-    # Hb <11 g/dL: se mantiene la derivación/valoración por Hematología definida
-    # en el circuito; no se añade una instrucción genérica que pueda contradecir
-    # una contraindicación o una rama de valoración previa.
+        r["follow_up"] = "Anestesia telemática"
+
+    # Rama Hb < 11 g/dL
     else:
         if tsat >= 30 and ferritin < 100:
             r["discordant_iron"] = True
             r["iron_treatment"] = (
-                "<b>Situacion analitica discordante: TSAT >=30 % con "
-                "ferritina &lt;100 ng/mL.</b> Reevaluar la analitica y el "
-                "caso clinico. En caso de duda, derivar a Hematologia."
-            )
-            r["hematology_referral_reasons"].append(
-                "Perfil ferrico discordante: valorar con Hematologia."
+                "<b>Situación analítica discordante: TSAT >=30 % con "
+                "ferritina <100 ng/mL.</b> Reevaluar la analítica y el "
+                "caso clínico. En caso de duda, derivar a Hematología."
             )
         elif r["iron_contraindicated"]:
             r["iron_treatment"] = (
-                "<b>Paciente con contraindicacion para el tratamiento con hierro.</b>"
+                "<b>Paciente con contraindicación para el tratamiento con hierro.</b>"
             )
         elif tsat < 20:
             if ferritin < 200:
                 r["iron_treatment"] = _ferinject_text(
                     1000, blood_bank_10_15_days=True
                 )
-                r["follow_up"] = "Citar en Banco de Sangre (seguimiento por Hematologia)"
                 r["episode_required"] = True
             else:
-                r["iron_treatment"] = _ferinject_text(
-                    500, single_dose_no_followup=True
-                )
-                r["follow_up"] = "Dosis unica: no precisa seguimiento"
+                r["iron_treatment"] = _ferinject_text(500)
                 r["episode_required"] = True
         elif 20 <= tsat <= 30:
-            r["iron_treatment"] = _ferinject_text(
-                500, single_dose_no_followup=True
-            )
-            r["follow_up"] = "Dosis unica: no precisa seguimiento"
+            r["iron_treatment"] = _ferinject_text(500)
             r["episode_required"] = True
         else:
             r["iron_treatment"] = (
-                "Valorar con Hematologia antes de iniciar tratamiento con hierro."
-            )
-            r["hematology_referral_reasons"].append(
-                "Valorar con Hematologia antes de iniciar hierro."
+                "Valorar con Hematología antes de iniciar tratamiento con hierro."
             )
 
-    # QT y FG <60 se conservan como motivos de valoración por Hematología para EPO.
-    if p.get("chemotherapy"):
-        r["hematology_referral_reasons"].append(
-            "Paciente en tratamiento con quimioterapia: valorar indicacion de EPO."
+        r["follow_up"] = "Hematología"
+        r["follow_up_reasons"].append(
+            "Si hay hematólogo disponible, consultar con Hematólogo "
+            "antes de administrar el hierro pautado. Si no hay "
+            "hematólogo disponible, administrar el hierro pautado y "
+            "<b>citar en Banco de Sangre a los 10–15 días.</b>"
         )
-    if p.get("gfr") not in ("", None) and float(p["gfr"]) < 60:
-        r["hematology_referral_reasons"].append(
-            f"Paciente con enfermedad renal cronica. FG: {fmt(p['gfr'], 0)} ml/min; valorar indicacion de EPO."
+
+    if p["chemotherapy"]:
+        r["follow_up_reasons"].append("Paciente en tratamiento con quimioterapia.")
+
+    if p["gfr"] not in ("", None) and float(p["gfr"]) < 60:
+        r["follow_up_reasons"].append(
+            f"Paciente con enfermedad renal crónica. FG: {fmt(p['gfr'], 0)} ml/min."
         )
+
+    if r["follow_up_reasons"] and r["follow_up"] != "Hematología":
+        r["follow_up"] = "Hematología para valorar administración de EPO."
 
     return r
 
 
 # =========================================================
-# TEXTO CLINICO (EPISODIO)
+# TEXTO CLÍNICO (EPISODIO)
 # =========================================================
 
 
 def build_copy_text(patient, result):
     lines = [
-        "<b>OPTIMIZACION PBM HCU/SECTOR III.</b>",
+        "<b>OPTIMIZACIÓN PBM HCU/SECTOR III.</b>",
         "",
-        f"Paciente de {patient['age']} anos que va a ser intervenido/a "
+        f"Paciente de {patient['age']} años que va a ser intervenido/a "
         f"de <b>{patient['procedure']}</b> ({patient['specialty']}).",
         "",
-        "<b>Analitica:</b>",
+        "<b>Analítica:</b>",
         f"Hb: <b>{fmt(patient['hb'])} g/dL.</b>",
     ]
 
@@ -486,8 +500,8 @@ def build_copy_text(patient, result):
         lines.extend(
             [
                 "",
-                "<b>Acido folico:</b>",
-                f"Valor de acido folico: {fmt(patient['folate'], 1)}.",
+                "<b>Ácido fólico:</b>",
+                f"Valor de ácido fólico: {fmt(patient['folate'], 1)}.",
                 result["folate_treatment"],
             ]
         )
@@ -496,9 +510,9 @@ def build_copy_text(patient, result):
         lines.extend(
             [
                 "",
-                "<b>Situacion clinica relevante:</b>",
-                "Paciente con enfermedad hematologica conocida o sospecha "
-                "de enfermedad hematologica.",
+                "<b>Situación clínica relevante:</b>",
+                "Paciente con enfermedad hematológica conocida o sospecha "
+                "de enfermedad hematológica.",
             ]
         )
 
@@ -514,7 +528,7 @@ def build_copy_text(patient, result):
         lines.extend(
             [
                 "",
-                "<b>Paciente con contraindicacion para el tratamiento con hierro.</b>",
+                "<b>Paciente con contraindicación para el tratamiento con hierro.</b>",
             ]
         )
 
@@ -522,10 +536,10 @@ def build_copy_text(patient, result):
         lines.extend(
             [
                 "",
-                "<b>Situacion analitica discordante:</b>",
-                "TSAT >=30 % con ferritina &lt;100 ng/mL. "
-                "Reevaluar la analitica y el caso clinico. "
-                "En caso de duda, derivar a Hematologia.",
+                "<b>Situación analítica discordante:</b>",
+                "TSAT >=30 % con ferritina <100 ng/mL. "
+                "Reevaluar la analítica y el caso clínico. "
+                "En caso de duda, derivar a Hematología.",
             ]
         )
 
@@ -538,21 +552,17 @@ def build_copy_text(patient, result):
             ]
         )
 
-    if result.get("follow_up"):
+    if result["follow_up"]:
         lines.extend(
             [
                 "",
-                "<b>Conducta / seguimiento:</b>",
+                "<b>Seguimiento:</b>",
                 f"<b>{result['follow_up']}</b>",
             ]
         )
 
-    for reason in result.get("follow_up_reasons", []):
-        lines.append(reason)
-
-    if result.get("hematology_referral_reasons"):
-        lines.extend(["", "<b>Valoracion por Hematologia:</b>"])
-        lines.extend(result["hematology_referral_reasons"])
+        for reason in result["follow_up_reasons"]:
+            lines.append(reason)
 
     return "\n".join(lines)
 
@@ -566,112 +576,119 @@ def make_pdf(title, paragraphs, patient=None):
     if not REPORTLAB_AVAILABLE:
         return None
 
-    buffer = io.BytesIO()
+    try:
+        buffer = io.BytesIO()
 
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        rightMargin=1.7 * cm,
-        leftMargin=1.7 * cm,
-        topMargin=1.6 * cm,
-        bottomMargin=1.6 * cm,
-    )
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=A4,
+            rightMargin=1.7 * cm,
+            leftMargin=1.7 * cm,
+            topMargin=1.6 * cm,
+            bottomMargin=1.6 * cm,
+        )
 
-    styles = getSampleStyleSheet()
-    title_style = ParagraphStyle(
-        "PBMTitle",
-        parent=styles["Title"],
-        fontSize=16,
-        leading=20,
-        alignment=TA_CENTER,
-        textColor=colors.HexColor("#17365D"),
-        spaceAfter=4,
-    )
-    heading_style = ParagraphStyle(
-        "PBMHeading",
-        parent=styles["Heading2"],
-        fontSize=11,
-        leading=14,
-        textColor=colors.HexColor("#17365D"),
-        spaceBefore=8,
-        spaceAfter=4,
-    )
-    body_style = ParagraphStyle(
-        "PBMBody",
-        parent=styles["BodyText"],
-        fontSize=9.5,
-        leading=13.5,
-        textColor=colors.HexColor("#222222"),
-        spaceAfter=4,
-    )
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            "PBMTitle",
+            parent=styles["Title"],
+            fontSize=16,
+            leading=20,
+            alignment=TA_CENTER,
+            textColor=colors.HexColor("#17365D"),
+            spaceAfter=4,
+        )
+        heading_style = ParagraphStyle(
+            "PBMHeading",
+            parent=styles["Heading2"],
+            fontSize=11,
+            leading=14,
+            textColor=colors.HexColor("#17365D"),
+            spaceBefore=8,
+            spaceAfter=4,
+        )
+        body_style = ParagraphStyle(
+            "PBMBody",
+            parent=styles["BodyText"],
+            fontSize=9.5,
+            leading=13.5,
+            textColor=colors.HexColor("#222222"),
+            spaceAfter=4,
+        )
 
-    story = [
-        Paragraph(escape(title), title_style),
-        Paragraph(
-            "Optimizacion PBM · Hospital Clinico Universitario Lozano Blesa",
-            ParagraphStyle(
-                "Sub",
-                parent=body_style,
-                alignment=TA_CENTER,
-                textColor=colors.HexColor("#555555"),
-                fontSize=9,
+        story = [
+            Paragraph(escape(title), title_style),
+            Paragraph(
+                "Optimización PBM · Hospital Clínico Universitario Lozano Blesa",
+                ParagraphStyle(
+                    "Sub",
+                    parent=body_style,
+                    alignment=TA_CENTER,
+                    textColor=colors.HexColor("#555555"),
+                    fontSize=9,
+                ),
             ),
-        ),
-        Spacer(1, 6),
-        HRFlowable(
-            width="100%",
-            thickness=1.5,
-            color=colors.HexColor("#17365D"),
-            spaceAfter=10,
-        ),
-    ]
+            Spacer(1, 6),
+            HRFlowable(
+                width="100%",
+                thickness=1.5,
+                color=colors.HexColor("#17365D"),
+                spaceAfter=10,
+            ),
+        ]
 
-    for item in paragraphs:
-        kind = item[0]
-        content = item[1]
+        for item in paragraphs:
+            kind = item[0]
+            content = item[1]
 
-        if kind == "heading":
-            story.append(Paragraph(escape(content), heading_style))
-        elif kind == "body":
-            story.append(Paragraph(bold_text_to_safe_html(content), body_style))
-        elif kind == "card":
-            p = Paragraph(bold_text_to_safe_html(content), body_style)
-            tbl = Table([[p]], colWidths=[16.0 * cm])
-            tbl.setStyle(
-                TableStyle(
-                    [
-                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F0F4F8")),
-                        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#17365D")),
-                        ("TOPPADDING", (0, 0), (-1, -1), 8),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-                        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-                    ]
+            if kind == "heading":
+                story.append(Paragraph(escape(content), heading_style))
+            elif kind == "body":
+                story.append(Paragraph(bold_text_to_safe_html(content), body_style))
+            elif kind == "card":
+                # Cuadro destacado para instrucciones de medicamentos sin usar caracteres raros
+                p = Paragraph(bold_text_to_safe_html(content), body_style)
+                tbl = Table([[p]], colWidths=[16.0 * cm])
+                tbl.setStyle(
+                    TableStyle(
+                        [
+                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F0F4F8")),
+                            ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#17365D")),
+                            ("TOPPADDING", (0, 0), (-1, -1), 8),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+                        ]
+                    )
                 )
-            )
-            story.extend([Spacer(1, 2), tbl, Spacer(1, 6)])
-        elif kind == "table":
-            data = [[Paragraph(escape(str(x)), body_style) for x in row] for row in content]
-            table = Table(data, colWidths=[6.0 * cm, 10.0 * cm])
-            table.setStyle(
-                TableStyle(
-                    [
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EAF0F6")),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#17365D")),
-                        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#BFC9D4")),
-                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                        ("TOPPADDING", (0, 0), (-1, -1), 5),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                    ]
+                story.extend([Spacer(1, 2), tbl, Spacer(1, 6)])
+            elif kind == "table":
+                data = [
+                    [Paragraph(escape(str(x)), body_style) for x in row]
+                    for row in content
+                ]
+                table = Table(data, colWidths=[6.0 * cm, 10.0 * cm])
+                table.setStyle(
+                    TableStyle(
+                        [
+                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EAF0F6")),
+                            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#17365D")),
+                            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#BFC9D4")),
+                            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                            ("TOPPADDING", (0, 0), (-1, -1), 5),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                        ]
+                    )
                 )
-            )
-            story.extend([table, Spacer(1, 8)])
+                story.extend([table, Spacer(1, 8)])
 
-    doc.build(story)
-    buffer.seek(0)
-    return buffer.getvalue()
+        doc.build(story)
+        buffer.seek(0)
+        return buffer.getvalue()
+    except Exception:
+        return None
 
 
 def clinical_pdf(patient, result):
@@ -680,12 +697,13 @@ def clinical_pdf(patient, result):
         (
             "table",
             [
-                ["Edad", f"{patient['age']} anos"],
-                ["Cirugia", f"{patient['specialty']} - {patient['procedure']}"],
-                ["Historia clinica", patient["history_number"] or "-"],
+                ["Edad", f"{patient['age']} años"],
+                ["Sexo", patient["sex"]],
+                ["Cirugía", f"{patient['specialty']} — {patient['procedure']}"],
+                ["Historia clínica", patient["history_number"] or "—"],
             ],
         ),
-        ("heading", "Analitica"),
+        ("heading", "Analítica"),
         (
             "table",
             [
@@ -693,128 +711,137 @@ def clinical_pdf(patient, result):
                 ["Ferritina", f"{fmt(patient['ferritin'], 0)} ng/mL"],
                 ["TSAT", f"{fmt(patient['tsat'], 0)} %"],
                 ["Vitamina B12", fmt(patient["b12"], 0)],
-                ["Acido folico", fmt(patient["folate"], 1)],
+                ["Ácido fólico", fmt(patient["folate"], 1)],
                 ["FG", f"{fmt(patient['gfr'], 0)} ml/min"],
             ],
         ),
         ("heading", "Conducta"),
         ("body", build_copy_text(patient, result)),
     ]
-    return make_pdf("Informe de Optimizacion PBM", paragraphs, patient)
+    return make_pdf("Informe de Optimización PBM", paragraphs, patient)
 
 
 # =========================================================
-# INFORMACION AL PACIENTE
+# INFORMACIÓN AL PACIENTE
 # =========================================================
 
 
 def patient_information_pdf(patient, result):
     paragraphs = []
 
-    paragraphs.append(("heading", "Optimizacion y Cuidado de la Sangre (Programa PBM)"))
+    # 1. Introducción PBM (Texto estándar para todos los pacientes)
+    paragraphs.append(("heading", "Optimización y Cuidado de la Sangre (Programa PBM)"))
     paragraphs.append(
         (
             "body",
-            "Para garantizar la maxima seguridad y favorecer una recuperacion mas rapida y comoda tras la cirugia, "
-            "en este hospital aplicamos de forma habitual el programa de Optimizacion Preoperatoria de la Sangre del Paciente "
-            "(conocido por sus siglas en ingles como PBM, Patient Blood Management). Estas medidas forman parte de la practica "
-            "medica habitual y de los protocolos de calidad del hospital para garantizar una atencion optima, mas segura y personalizada.",
+            "Para garantizar la máxima seguridad y favorecer una recuperación más rápida y cómoda tras la cirugía, "
+            "en este hospital aplicamos de forma habitual el programa de Optimización Preoperatoria de la Sangre del Paciente "
+            "(conocido por sus siglas en inglés como PBM, Patient Blood Management). Estas medidas forman parte de la práctica "
+            "médica habitual y de los protocolos de calidad del hospital para garantizar una atención óptima, más segura y personalizada.",
         )
     )
 
-    paragraphs.append(("heading", "En que consiste?"))
+    paragraphs.append(("heading", "¿En qué consiste?"))
     paragraphs.append(
         (
             "body",
-            "- Optimizacion preoperatoria: Significa preparar y poner a punto su organismo antes de la intervencion. "
-            "Durante la consulta previa, evaluamos sus niveles de hierro y hemoglobina (globulos rojos) para detectar si padece anemia. "
-            "Si es necesario, se le administrara un tratamiento para corregir y subir sus niveles antes de la operacion.\n\n"
-            "- Estrategia PBM (Cuidado de la sangre): Es un conjunto de medidas preventivas que aplicamos antes, durante y despues "
-            "de la cirugia para cuidar de su propia sangre, minimizar la perdida sanguinea y reducir la necesidad de transfusiones.",
+            "• Optimización preoperatoria: Significa preparar y poner a punto su organismo antes de la intervención. "
+            "Durante la consulta previa, evaluamos sus niveles de hierro y hemoglobina (glóbulos rojos) para detectar si padece anemia. "
+            "Si es necesario, se le administrará un tratamiento para corregir y subir sus niveles antes de la operación.\n\n"
+            "• Estrategia PBM (Cuidado de la sangre): Es un conjunto de medidas preventivas que aplicamos antes, durante y después "
+            "de la cirugía para cuidar de su propia sangre, minimizar la pérdida sanguínea y reducir la necesidad de transfusiones.",
         )
     )
 
+    # 2. Plan Personalizado
     paragraphs.append(("heading", "Su plan personalizado"))
-    paragraphs.append(("body", f"Cirugia prevista: {patient['procedure']}"))
+    paragraphs.append(("body", f"Cirugía prevista: {patient['procedure']}"))
 
     iron_tx = result.get("iron_treatment") or ""
 
+    # Ferinject / Venofer
     if "Ferinject" in iron_tx or "Venofer" in iron_tx:
         nombre_tx = "Ferinject" if "Ferinject" in iron_tx else "Venofer"
         paragraphs.append(("heading", f"Hierro intravenoso ({nombre_tx})"))
         paragraphs.append(
             (
                 "card",
-                "El hierro es necesario para fabricar hemoglobina y globulos rojos.\n"
-                "En su caso se ha indicado hierro intravenoso para aportar hierro al organismo y ayudar a mejorar sus niveles antes de la cirugia.\n\n"
-                "Donde se administrara?\n"
-                "- Lugar: Banco de Sangre - Servicio de Hematologia-Transfusiones\n"
-                "- Ubicacion: 3.a planta, Edificio de Consultas Externas\n"
-                "- Centro: Hospital Clinico Universitario Lozano Blesa\n"
-                "- Telefono de contacto: 976 765 700\n\n"
-                "Debera acudir en la fecha y hora que le indique el equipo medico.",
+                "El hierro es necesario para fabricar hemoglobina y glóbulos rojos.\n"
+                "En su caso se ha indicado hierro intravenoso para aportar hierro al organismo y ayudar a mejorar sus niveles antes de la cirugía.\n\n"
+                "¿Dónde se administrará?\n"
+                "• Lugar: Banco de Sangre – Servicio de Hematología-Transfusiones\n"
+                "• Ubicación: 3.ª planta, Edificio de Consultas Externas\n"
+                "• Centro: Hospital Clínico Universitario Lozano Blesa\n"
+                "• Teléfono de contacto: 976 765 700\n\n"
+                "Deberá acudir en la fecha y hora que le indique el equipo médico.",
             )
         )
 
+    # Fe oral (Ferbisol / Fisiogen Ferro Forte / Tardyferon)
     elif (
         "Ferbisol" in iron_tx
         or "Fisiogen Ferro Forte" in iron_tx
         or "Tardyferon" in iron_tx
         or "Fe oral" in iron_tx
     ):
-        paragraphs.append(("heading", "Hierro por via oral"))
+        paragraphs.append(("heading", "Hierro por vía oral"))
         paragraphs.append(
             (
                 "card",
-                "El hierro es necesario para fabricar hemoglobina y globulos rojos.\n"
-                "En su caso se ha indicado tratamiento con hierro por via oral.\n\n"
-                f"Pauta indicada: {strip_bold_tags(iron_tx)}\n\n"
-                "Siga la pauta prescrita hasta la intervencion quirurgica.",
+                "El hierro es necesario para fabricar hemoglobina y glóbulos rojos.\n"
+                "En su caso se ha indicado tratamiento con hierro por vía oral:\n"
+                "• Pauta habitual: Ferbisol 1 comprimido al día en el desayuno con zumo de naranja, sin lácteos.\n"
+                "• Si no lo tolera: Fisiogen Ferro Forte (no financiado).\n\n"
+                "Se le ha pautado en la receta electrónica y debe continuar el tratamiento hasta un nuevo control analítico por su médico de Atención Primaria.",
             )
         )
 
+    # Vitamina B12
     if result.get("b12_treatment"):
         paragraphs.append(("heading", "Vitamina B12"))
         paragraphs.append(
             (
                 "card",
-                "La vitamina B12 es fundamental para la correcta formacion de los globulos rojos y para el funcionamiento normal del organismo.\n"
-                "En sus analisis se han detectado niveles bajos de vitamina B12, por lo que se le ha indicado tratamiento.\n\n"
+                "La vitamina B12 es fundamental para la correcta formación de los glóbulos rojos y para el funcionamiento normal del organismo.\n"
+                "En sus análisis se han detectado niveles bajos de vitamina B12, por lo que se le ha indicado tratamiento.\n\n"
                 f"Pauta prescrita:\n{strip_bold_tags(result['b12_treatment'])}",
             )
         )
 
+    # Ácido Fólico
     if result.get("folate_treatment"):
-        paragraphs.append(("heading", "Acido folico"))
+        paragraphs.append(("heading", "Ácido fólico"))
         paragraphs.append(
             (
                 "card",
-                "El acido folico es fundamental para la correcta formacion de los globulos rojos.\n"
-                "En sus analisis se han detectado niveles bajos de acido folico, por lo que se le ha indicado tratamiento.\n\n"
+                "El ácido fólico es fundamental para la correcta formación de los glóbulos rojos.\n"
+                "En sus análisis se han detectado niveles bajos de ácido fólico, por lo que se le ha indicado tratamiento.\n\n"
                 f"Pauta prescrita:\n{strip_bold_tags(result['folate_treatment'])}",
             )
         )
 
-    paragraphs.append(("heading", "Que ocurre despues?"))
+    # 3. Qué ocurre después
+    paragraphs.append(("heading", "¿Qué ocurre después?"))
     paragraphs.append(
         (
             "body",
-            "El objetivo es que su organismo tenga tiempo para aprovechar el tratamiento antes de la intervencion. "
-            "Siga las indicaciones que le haya facilitado el equipo responsable de su tratamiento.\n\n"
-            "Si tiene dudas sobre la administracion o la pauta prescrita, contacte con el servicio que le haya indicado el tratamiento.",
+            "El objetivo es que su organismo tenga tiempo para aprovechar el tratamiento antes de la intervención. "
+            "El equipo médico realizará el seguimiento necesario y le indicará cuándo debe realizarse el siguiente control analítico.\n\n"
+            "Si la cirugía se realiza antes del siguiente control, siga las indicaciones de su equipo médico y continúe el tratamiento que se le haya indicado.",
         )
     )
 
-    paragraphs.append(("heading", "Estamos preparando su cirugia con usted"))
+    # 4. Cierre
+    paragraphs.append(("heading", "Estamos preparando su cirugía con usted"))
     paragraphs.append(
         (
             "body",
-            "El objetivo de este tratamiento es ayudarle a llegar a la intervencion en las mejores condiciones posibles y favorecer una buena recuperacion.\n\n"
-            "Si tiene alguna duda sobre el tratamiento indicado, consulte con su equipo medico.",
+            "El objetivo de este tratamiento es ayudarle a llegar a la intervención en las mejores condiciones posibles y favorecer una buena recuperación.\n\n"
+            "Si tiene alguna duda sobre el tratamiento indicado, consulte con su equipo médico.",
         )
     )
 
-    return make_pdf("PREPARACION ANTES DE SU CIRUGIA", paragraphs, patient)
+    return make_pdf("PREPARACIÓN ANTES DE SU CIRUGÍA", paragraphs, patient)
 
 
 # =========================================================
@@ -858,8 +885,8 @@ st.markdown(
 st.markdown(
     """
     <div class="main-title">
-        <h1>Optimizacion PBM</h1>
-        <p>Hospital Clinico Universitario Lozano Blesa / SECTOR III</p>
+        <h1>Optimización PBM</h1>
+        <p>Hospital Clínico Universitario Lozano Blesa / SECTOR III</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -888,22 +915,22 @@ with c2:
     sex = st.selectbox("Sexo", ["", "Mujer", "Hombre"])
 
 with c3:
-    history_number = st.text_input("N.o de historia clinica")
+    history_number = st.text_input("N.º de historia clínica")
 
 st.divider()
 
 
 # =========================================================
-# 2. CIRUGIA
+# 2. CIRUGÍA
 # =========================================================
 
 st.markdown(
-    '<div class="section-title">2. Cirugia candidata a optimizacion</div>',
+    '<div class="section-title">2. Cirugía candidata a optimización</div>',
     unsafe_allow_html=True,
 )
 
 specialty = st.selectbox(
-    "Especialidad quirurgica",
+    "Especialidad quirúrgica",
     [""] + SPECIALTIES,
 )
 
@@ -919,44 +946,44 @@ st.divider()
 
 
 # =========================================================
-# 3. ANALITICA
+# 3. ANALÍTICA
 # =========================================================
 
-st.markdown('<div class="section-title">3. Analitica</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-title">3. Analítica</div>', unsafe_allow_html=True)
 
 c1, c2 = st.columns(2)
 
 with c1:
-    hb = st.number_input("Hemoglobina (Hb) g/dL", min_value=0.0, value=None, step=0.1, format="%.1f", placeholder="Introducir Hb")
-    ferritin = st.number_input("Ferritina ng/mL", min_value=0.0, value=None, step=1.0, placeholder="Opcional hasta calcular")
-    tsat = st.number_input("TSAT %", min_value=0.0, value=None, step=1.0, placeholder="Opcional hasta calcular")
+    hb = st.number_input("Hemoglobina (Hb) g/dL", min_value=0.0, step=0.1, format="%.1f")
+    ferritin = st.number_input("Ferritina ng/mL", min_value=0.0, step=1.0)
+    tsat = st.number_input("TSAT %", min_value=0.0, step=1.0)
 
 with c2:
-    b12 = st.number_input("Vitamina B12", min_value=0.0, value=None, step=1.0)
-    folate = st.number_input("Acido folico", min_value=0.0, value=None, step=0.1)
-    gfr = st.number_input("FG ml/min", min_value=0.0, value=None, step=1.0)
+    b12 = st.number_input("Vitamina B12", min_value=0.0, step=1.0)
+    folate = st.number_input("Ácido fólico", min_value=0.0, step=0.1)
+    gfr = st.number_input("FG ml/min", min_value=0.0, step=1.0)
 
 st.divider()
 
 
 # =========================================================
-# 4. SITUACIONES CLINICAS
+# 4. SITUACIONES CLÍNICAS
 # =========================================================
 
-st.markdown('<div class="section-title">4. Situaciones clinicas</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-title">4. Situaciones clínicas</div>', unsafe_allow_html=True)
 
 chemotherapy = st.checkbox("Paciente en tratamiento con quimioterapia (QT)")
-malabsorption = st.checkbox("Mala absorcion digestiva")
+malabsorption = st.checkbox("Mala absorción digestiva")
 hematological_condition = st.checkbox(
-    "Enfermedad hematologica conocida o sospecha"
+    "Enfermedad hematológica conocida o sospecha"
 )
 
 st.markdown("**Contraindicaciones del hierro**")
 
-infection = st.checkbox("Infeccion aguda o cronica")
+infection = st.checkbox("Infección aguda o crónica")
 iron_hypersensitivity = st.checkbox("Hipersensibilidad al hierro")
 cirrhosis = st.checkbox("Cirrosis")
-transaminases_above_3x = st.checkbox("Transaminasas >3x")
+transaminases_above_3x = st.checkbox("Transaminasas >3×")
 
 st.divider()
 
@@ -986,12 +1013,16 @@ if new_patient:
 
 
 # =========================================================
-# CALCULO
+# CÁLCULO
 # =========================================================
 
 if calculate:
     if age <= 0:
         st.error("Introducir la edad del paciente.")
+        st.stop()
+
+    if not sex:
+        st.error("Seleccionar el sexo del paciente.")
         st.stop()
 
     patient = {
@@ -1000,12 +1031,12 @@ if calculate:
         "history_number": history_number.strip(),
         "specialty": specialty,
         "procedure": procedure,
-        "hb": hb,
-        "ferritin": ferritin,
-        "tsat": tsat,
-        "b12": b12,
-        "folate": folate,
-        "gfr": gfr,
+        "hb": hb if hb > 0 else "",
+        "ferritin": ferritin if ferritin > 0 else "",
+        "tsat": tsat if tsat > 0 else "",
+        "b12": b12 if b12 > 0 else "",
+        "folate": folate if folate > 0 else "",
+        "gfr": gfr if gfr > 0 else "",
         "chemotherapy": chemotherapy,
         "malabsorption": malabsorption,
         "hematological_condition": hematological_condition,
@@ -1031,7 +1062,7 @@ if st.session_state.result:
 
     st.divider()
     st.markdown(
-        '<div class="section-title">CONDUCTA - COPIAR EN EPISODIO</div>',
+        '<div class="section-title">CONDUCTA — COPIAR EN EPISODIO</div>',
         unsafe_allow_html=True,
     )
 
@@ -1039,13 +1070,16 @@ if st.session_state.result:
         st.error(result["error"])
     else:
         if result["excluded_iron"]:
-            st.warning(result["iron_treatment"] or "No candidato a optimizacion con hierro segun protocolo.")
+            st.warning(
+                "Paciente con Hb >13 g/dL, no candidato a optimización "
+                "con hierro según protocolo."
+            )
 
         if result["discordant_iron"]:
             st.warning(
-                "Situacion analitica discordante: TSAT >=30 % + ferritina "
-                "<100 ng/mL. Reevaluar la analitica y el caso clinico. "
-                "En caso de duda, derivar a Hematologia."
+                "Situación analítica discordante: TSAT >=30 % + ferritina "
+                "<100 ng/mL. Reevaluar la analítica y el caso clínico. "
+                "En caso de duda, derivar a Hematología."
             )
 
         copy_text_html = build_copy_text(patient, result)
@@ -1071,7 +1105,7 @@ if st.session_state.result:
                 font-weight:700;
                 font-size:15px;
                 width: 100%;">
-                COPIAR TEXTO AL EPISODIO
+                📋 COPIAR TEXTO AL EPISODIO
             </button>
             <div id="status" style="margin-top:6px; text-align:center; color:#17365d; font-weight:bold;"></div>
 
@@ -1089,7 +1123,7 @@ if st.session_state.result:
                             "text/plain": textBlob
                         }})
                     ]).then(function() {{
-                        document.getElementById("status").innerText = "Copiado al portapapeles";
+                        document.getElementById("status").innerText = "✓ Copiado al portapapeles";
                     }}).catch(function() {{
                         fallbackCopy();
                     }});
@@ -1100,7 +1134,7 @@ if st.session_state.result:
 
             function fallbackCopy() {{
                 navigator.clipboard.writeText(plainText).then(function() {{
-                    document.getElementById("status").innerText = "Copiado al portapapeles";
+                    document.getElementById("status").innerText = "✓ Copiado al portapapeles";
                 }}).catch(function() {{
                     document.getElementById("status").innerText =
                         "Error al copiar. Selecciona el texto manualmente.";
@@ -1124,15 +1158,15 @@ if st.session_state.result:
 
         st.info(
             "El registro guarda los datos introducidos y la conducta "
-            "obtenida para permitir la evaluacion del circuito PBM."
+            "obtenida para permitir la evaluación del circuito PBM."
         )
 
         if st.button(
-            "REGISTRAR PACIENTE EN LA BASE DE DATOS",
+            "💾 REGISTRAR PACIENTE EN LA BASE DE DATOS",
             use_container_width=True,
         ):
             if not patient["history_number"]:
-                st.error("Introducir el numero de historia clinica antes de registrar.")
+                st.error("Introducir el número de historia clínica antes de registrar.")
             else:
                 save_patient(patient, result)
                 st.success("Paciente registrado correctamente.")
@@ -1153,40 +1187,45 @@ if st.session_state.result:
             pdf1 = clinical_pdf(patient, result)
             pdf2 = patient_information_pdf(patient, result)
 
-            c1, c2 = st.columns(2)
-
-            with c1:
-                st.download_button(
-                    "INFORME CLINICO",
-                    data=pdf1,
-                    file_name="Informe_Optimizacion_PBM.pdf",
-                    mime="application/pdf",
-                    use_container_width=True,
+            if pdf1 is None or pdf2 is None:
+                st.error(
+                    "No se han podido generar los PDF. Comprueba que reportlab esté instalado correctamente."
                 )
+            else:
+                c1, c2 = st.columns(2)
 
-            with c2:
-                st.download_button(
-                    "INFORMACION PARA EL PACIENTE",
-                    data=pdf2,
-                    file_name="Informacion_Paciente_PBM.pdf",
-                    mime="application/pdf",
-                    use_container_width=True,
-                )
+                with c1:
+                    st.download_button(
+                        "📄 INFORME CLÍNICO",
+                        data=pdf1,
+                        file_name="Informe_Optimizacion_PBM.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                    )
+
+                with c2:
+                    st.download_button(
+                        "🧑‍⚕️ INFORMACIÓN PARA EL PACIENTE",
+                        data=pdf2,
+                        file_name="Informacion_Paciente_PBM.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                    )
 
 
 # =========================================================
-# AREA ADMINISTRATIVA
+# ÁREA ADMINISTRATIVA
 # =========================================================
 
 st.divider()
 st.markdown(
-    '<div class="section-title">Area administrativa</div>',
+    '<div class="section-title">Área administrativa</div>',
     unsafe_allow_html=True,
 )
 
-with st.expander("Acceso administrador"):
+with st.expander("🔐 Acceso administrador"):
     admin_password = st.text_input(
-        "Contrasena de administrador",
+        "Contraseña de administrador",
         type="password",
     )
 
@@ -1194,16 +1233,16 @@ with st.expander("Acceso administrador"):
         st.success("Acceso autorizado.")
 
         if st.button(
-            "EXPORTAR BASE DE DATOS A EXCEL",
+            "📊 EXPORTAR BASE DE DATOS A EXCEL",
             use_container_width=True,
         ):
             if pd is None:
-                st.error("No esta instalada la libreria pandas.")
+                st.error("No está instalada la librería pandas.")
             else:
                 excel_data = export_database()
 
                 st.download_button(
-                    "DESCARGAR EXCEL",
+                    "⬇️ DESCARGAR EXCEL",
                     data=excel_data,
                     file_name=f"PBM_HCU_SECTOR_III_{datetime.now():%Y%m%d_%H%M}.xlsx",
                     mime=(
@@ -1214,7 +1253,7 @@ with st.expander("Acceso administrador"):
                 )
 
     elif admin_password:
-        st.error("Contrasena incorrecta.")
+        st.error("Contraseña incorrecta.")
 
 
 # =========================================================
@@ -1222,6 +1261,6 @@ with st.expander("Acceso administrador"):
 # =========================================================
 
 st.caption(
-    "Herramienta de apoyo a la decision clinica. "
+    "Herramienta de apoyo a la decisión clínica. "
     "La conducta debe ser revisada por el profesional responsable."
 )
