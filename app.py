@@ -78,20 +78,9 @@ SURGERIES = {
         "Histerectomia",
         "Vulvectomia",
         "Miomectomia",
-        "Cirugia oncologica mayor",
     ],
     "Unidad de Mama": [
         "Mastectomia",
-    ],
-    "Cirugia Vascular": [
-        "Amputaciones mayores",
-        "Desarticulaciones",
-        "Cirugia abierta de aorta abdominal o del sector iliofemoral",
-        "Procedimientos endovasculares por diseccion/aneurismas aorticos: EVAR, TEVAR, FEVAR, BEVAR",
-        "Revascularizacion de miembros inferiores o superiores (bypass)",
-    ],
-    "Cardiologia": [
-        "Implante de TAVI",
     ],
 }
 
@@ -160,12 +149,12 @@ def save_patient(patient, result):
             patient["sex"],
             patient["specialty"],
             patient["procedure"],
-            patient["hb"] or None,
-            patient["ferritin"] or None,
-            patient["tsat"] or None,
-            patient["b12"] or None,
-            patient["folate"] or None,
-            patient["gfr"] or None,
+            patient["hb"] if patient["hb"] is not None else None,
+            patient["ferritin"] if patient["ferritin"] is not None else None,
+            patient["tsat"] if patient["tsat"] is not None else None,
+            patient["b12"] if patient["b12"] is not None else None,
+            patient["folate"] if patient["folate"] is not None else None,
+            patient["gfr"] if patient["gfr"] is not None else None,
             int(patient["chemotherapy"]),
             int(patient["malabsorption"]),
             int(patient["hematological_condition"]),
@@ -177,7 +166,10 @@ def save_patient(patient, result):
             result.get("b12_treatment") or "",
             result.get("folate_treatment") or "",
             result.get("follow_up") or "",
-            " ".join(result.get("follow_up_reasons", [])),
+            " ".join(
+                result.get("follow_up_reasons", [])
+                + result.get("hematology_referral_reasons", [])
+            ),
         ),
     )
     conn.commit()
@@ -232,6 +224,7 @@ def bold_text_to_safe_html(text):
 
 
 def calculate_pbm(p):
+    """Aplica el algoritmo PBM vigente, sin seguimiento por Anestesia telematica."""
     r = {
         "iron_treatment": None,
         "b12_treatment": None,
@@ -239,6 +232,7 @@ def calculate_pbm(p):
         "follow_up": None,
         "follow_up_reasons": [],
         "hematology_direct": False,
+        "hematology_referral_reasons": [],
         "iron_contraindicated": False,
         "episode_required": False,
         "excluded_iron": False,
@@ -246,23 +240,21 @@ def calculate_pbm(p):
         "error": None,
     }
 
-    if not p["specialty"]:
+    if not p.get("specialty"):
         r["error"] = "Seleccionar la especialidad quirurgica."
         return r
-
-    if not p["procedure"]:
+    if not p.get("procedure"):
         r["error"] = "Seleccionar el procedimiento quirurgico."
         return r
-
-    if p["hb"] in ("", None):
+    if p.get("hb") in ("", None):
         r["error"] = "Introducir la Hb."
         return r
 
     hb = float(p["hb"])
 
-    if p["b12"] not in ("", None):
+    # Tratamiento de déficits de B12 y folato independiente de la rama del hierro.
+    if p.get("b12") not in ("", None):
         b12 = float(p["b12"])
-
         if b12 < 100:
             r["b12_treatment"] = (
                 "<b>Vitamina B12 1 mg via oral/24 h durante 7 dias</b>, posteriormente "
@@ -271,7 +263,6 @@ def calculate_pbm(p):
                 "tratamiento hasta un nuevo control analitico por su medico de "
                 "Atencion Primaria."
             )
-
         elif 100 <= b12 <= 180:
             r["b12_treatment"] = (
                 "<b>Vitamina B12 1 mg via oral/24 h durante 3 dias</b>, posteriormente "
@@ -281,9 +272,8 @@ def calculate_pbm(p):
                 "Atencion Primaria."
             )
 
-    if p["folate"] not in ("", None):
+    if p.get("folate") not in ("", None):
         folate = float(p["folate"])
-
         if folate < 2:
             r["folate_treatment"] = (
                 "<b>Acido folico 15 mg via oral/24 h durante 3 dias</b>, "
@@ -291,7 +281,6 @@ def calculate_pbm(p):
                 "electronica y debe continuar el tratamiento hasta un nuevo control "
                 "analitico por su medico de Atencion Primaria."
             )
-
         elif 2 <= folate <= 3:
             r["folate_treatment"] = (
                 "<b>Acido folico 5 mg via oral/24 h.</b> Se le ha pautado en la receta "
@@ -299,18 +288,20 @@ def calculate_pbm(p):
                 "analitico por su medico de Atencion Primaria."
             )
 
-    if p["hematological_condition"]:
+    if p.get("hematological_condition"):
         r["hematology_direct"] = True
-        r["follow_up"] = "Hematologia"
         r["iron_treatment"] = "<b>Derivar directamente a Hematologia para valoracion.</b>"
+        r["hematology_referral_reasons"].append(
+            "Enfermedad hematologica conocida o sospecha."
+        )
         return r
 
     r["iron_contraindicated"] = any(
         [
-            p["infection"],
-            p["iron_hypersensitivity"],
-            p["cirrhosis"],
-            p["transaminases_above_3x"],
+            p.get("infection", False),
+            p.get("iron_hypersensitivity", False),
+            p.get("cirrhosis", False),
+            p.get("transaminases_above_3x", False),
         ]
     )
 
@@ -322,7 +313,7 @@ def calculate_pbm(p):
         )
         return r
 
-    if p["ferritin"] in ("", None) or p["tsat"] in ("", None):
+    if p.get("ferritin") in ("", None) or p.get("tsat") in ("", None):
         r["error"] = (
             "Para evaluar la optimizacion con hierro es necesario introducir "
             "ferritina y TSAT."
@@ -332,68 +323,68 @@ def calculate_pbm(p):
     ferritin = float(p["ferritin"])
     tsat = float(p["tsat"])
 
+    # Hb entre 11 y 13 g/dL.
     if 11 <= hb <= 13:
         if not (tsat < 30 or ferritin < 100):
             r["excluded_iron"] = True
             r["iron_treatment"] = "No candidato a optimizacion con hierro."
-            r["follow_up"] = "Anestesia telematica"
-            return r
-
-        if r["iron_contraindicated"]:
+        elif r["iron_contraindicated"]:
             r["iron_treatment"] = (
                 "<b>Paciente con contraindicacion para el tratamiento con hierro.</b>"
             )
-            r["follow_up"] = "Anestesia telematica"
-            return r
-
-        if hb <= 12.5:
+        elif hb <= 12.5:
             if tsat < 20:
                 if ferritin < 200:
                     r["iron_treatment"] = _ferinject_text(
                         1000, blood_bank_10_15_days=True
                     )
+                    r["follow_up"] = "Citar en Banco de Sangre (seguimiento por Hematologia)"
                     r["episode_required"] = True
                 else:
-                    r["iron_treatment"] = _ferinject_text(500)
+                    r["iron_treatment"] = _ferinject_text(
+                        500, single_dose_no_followup=True
+                    )
+                    r["follow_up"] = "Dosis unica: no precisa seguimiento"
                     r["episode_required"] = True
             elif 20 <= tsat <= 30:
                 r["iron_treatment"] = _ferinject_text(
                     500, single_dose_no_followup=True
                 )
+                r["follow_up"] = "Dosis unica: no precisa seguimiento"
                 r["episode_required"] = True
             else:
                 r["iron_treatment"] = (
                     "Valorar con Hematologia segun perfil ferrico y situacion clinica."
                 )
-
         else:
             if ferritin < 500:
-                if p["malabsorption"]:
-                    r["iron_treatment"] = _ferinject_text(500)
+                if p.get("malabsorption"):
+                    r["iron_treatment"] = _ferinject_text(
+                        500, single_dose_no_followup=True
+                    )
+                    r["follow_up"] = "Dosis unica: no precisa seguimiento"
                     r["episode_required"] = True
                 else:
                     r["iron_treatment"] = (
-                        "Fe oral hasta IQ: <b>Ferbisol 1 comp al dia en desayuno "
+                        "<b>Fe oral hasta IQ: Ferbisol 1 comp al dia en desayuno "
                         "con zumo de naranja sin lacteos.</b> Se le ha pautado en la "
-                        "receta electronica y debe continuar el tratamiento hasta "
-                        "un nuevo control analitico por su medico de Atencion "
-                        "Primaria. Si no lo tolera: Fisiogen Ferro Forte "
+                        "receta electronica. Si no lo tolera: Fisiogen Ferro Forte "
                         "(no financiado)."
                     )
+                    r["follow_up"] = "Hierro oral hasta IQ"
+            elif tsat < 20:
+                r["iron_treatment"] = (
+                    "<b>Fe oral hasta IQ.</b> Se le ha pautado en la receta "
+                    "electronica."
+                )
+                r["follow_up"] = "Hierro oral hasta IQ"
             else:
-                if tsat < 20:
-                    r["iron_treatment"] = (
-                        "<b>Fe oral hasta IQ.</b> Se le ha pautado en la receta "
-                        "electronica y debe continuar el tratamiento hasta un "
-                        "nuevo control analitico por su medico de Atencion "
-                        "Primaria."
-                    )
-                else:
-                    r["excluded_iron"] = True
-                    r["iron_treatment"] = "No candidato a optimizacion con hierro."
+                r["excluded_iron"] = True
+                r["iron_treatment"] = "No candidato a optimizacion con hierro."
 
-        r["follow_up"] = "Anestesia telematica"
-
+    # Hb <11 g/dL: se mantiene la derivación/valoración por Hematología definida
+    # en el circuito; no se añade una instrucción genérica que pueda contradecir
+    # una contraindicación o una rama de valoración previa.
     else:
         if tsat >= 30 and ferritin < 100:
             r["discordant_iron"] = True
@@ -401,6 +392,9 @@ def calculate_pbm(p):
                 "<b>Situacion analitica discordante: TSAT >=30 % con "
                 "ferritina &lt;100 ng/mL.</b> Reevaluar la analitica y el "
                 "caso clinico. En caso de duda, derivar a Hematologia."
+            )
+            r["hematology_referral_reasons"].append(
+                "Perfil ferrico discordante: valorar con Hematologia."
             )
         elif r["iron_contraindicated"]:
             r["iron_treatment"] = (
@@ -411,36 +405,37 @@ def calculate_pbm(p):
                 r["iron_treatment"] = _ferinject_text(
                     1000, blood_bank_10_15_days=True
                 )
+                r["follow_up"] = "Citar en Banco de Sangre (seguimiento por Hematologia)"
                 r["episode_required"] = True
             else:
-                r["iron_treatment"] = _ferinject_text(500)
+                r["iron_treatment"] = _ferinject_text(
+                    500, single_dose_no_followup=True
+                )
+                r["follow_up"] = "Dosis unica: no precisa seguimiento"
                 r["episode_required"] = True
         elif 20 <= tsat <= 30:
-            r["iron_treatment"] = _ferinject_text(500)
+            r["iron_treatment"] = _ferinject_text(
+                500, single_dose_no_followup=True
+            )
+            r["follow_up"] = "Dosis unica: no precisa seguimiento"
             r["episode_required"] = True
         else:
             r["iron_treatment"] = (
                 "Valorar con Hematologia antes de iniciar tratamiento con hierro."
             )
+            r["hematology_referral_reasons"].append(
+                "Valorar con Hematologia antes de iniciar hierro."
+            )
 
-        r["follow_up"] = "Hematologia"
-        r["follow_up_reasons"].append(
-            "Si hay hematologo disponible, consultar con Hematologo "
-            "antes de administrar el hierro pautado. Si no hay "
-            "hematologo disponible, administrar el hierro pautado y "
-            "<b>citar en Banco de Sangre a los 10-15 dias.</b>"
+    # QT y FG <60 se conservan como motivos de valoración por Hematología para EPO.
+    if p.get("chemotherapy"):
+        r["hematology_referral_reasons"].append(
+            "Paciente en tratamiento con quimioterapia: valorar indicacion de EPO."
         )
-
-    if p["chemotherapy"]:
-        r["follow_up_reasons"].append("Paciente en tratamiento con quimioterapia.")
-
-    if p["gfr"] not in ("", None) and float(p["gfr"]) < 60:
-        r["follow_up_reasons"].append(
-            f"Paciente con enfermedad renal cronica. FG: {fmt(p['gfr'], 0)} ml/min."
+    if p.get("gfr") not in ("", None) and float(p["gfr"]) < 60:
+        r["hematology_referral_reasons"].append(
+            f"Paciente con enfermedad renal cronica. FG: {fmt(p['gfr'], 0)} ml/min; valorar indicacion de EPO."
         )
-
-    if r["follow_up_reasons"] and r["follow_up"] != "Hematologia":
-        r["follow_up"] = "Hematologia para valorar administracion de EPO."
 
     return r
 
@@ -543,17 +538,21 @@ def build_copy_text(patient, result):
             ]
         )
 
-    if result["follow_up"]:
+    if result.get("follow_up"):
         lines.extend(
             [
                 "",
-                "<b>Seguimiento:</b>",
+                "<b>Conducta / seguimiento:</b>",
                 f"<b>{result['follow_up']}</b>",
             ]
         )
 
-        for reason in result["follow_up_reasons"]:
-            lines.append(reason)
+    for reason in result.get("follow_up_reasons", []):
+        lines.append(reason)
+
+    if result.get("hematology_referral_reasons"):
+        lines.extend(["", "<b>Valoracion por Hematologia:</b>"])
+        lines.extend(result["hematology_referral_reasons"])
 
     return "\n".join(lines)
 
@@ -682,7 +681,6 @@ def clinical_pdf(patient, result):
             "table",
             [
                 ["Edad", f"{patient['age']} anos"],
-                ["Sexo", patient["sex"]],
                 ["Cirugia", f"{patient['specialty']} - {patient['procedure']}"],
                 ["Historia clinica", patient["history_number"] or "-"],
             ],
@@ -769,10 +767,9 @@ def patient_information_pdf(patient, result):
             (
                 "card",
                 "El hierro es necesario para fabricar hemoglobina y globulos rojos.\n"
-                "En su caso se ha indicado tratamiento con hierro por via oral:\n"
-                "- Pauta habitual: Ferbisol 1 comprimido al dia en el desayuno con zumo de naranja, sin lacteos.\n"
-                "- Si no lo tolera: Fisiogen Ferro Forte (no financiado).\n\n"
-                "Se le ha pautado en la receta electronica y debe continuar el tratamiento hasta un nuevo control analitico por su medico de Atencion Primaria.",
+                "En su caso se ha indicado tratamiento con hierro por via oral.\n\n"
+                f"Pauta indicada: {strip_bold_tags(iron_tx)}\n\n"
+                "Siga la pauta prescrita hasta la intervencion quirurgica.",
             )
         )
 
@@ -803,8 +800,8 @@ def patient_information_pdf(patient, result):
         (
             "body",
             "El objetivo es que su organismo tenga tiempo para aprovechar el tratamiento antes de la intervencion. "
-            "El equipo medico realizara el seguimiento necesario y le indicara cuando debe realizarse el siguiente control analitico.\n\n"
-            "Si la cirugia se realiza antes del siguiente control, siga las indicaciones de su equipo medico y continue el tratamiento que se le haya indicado.",
+            "Siga las indicaciones que le haya facilitado el equipo responsable de su tratamiento.\n\n"
+            "Si tiene dudas sobre la administracion o la pauta prescrita, contacte con el servicio que le haya indicado el tratamiento.",
         )
     )
 
@@ -930,14 +927,14 @@ st.markdown('<div class="section-title">3. Analitica</div>', unsafe_allow_html=T
 c1, c2 = st.columns(2)
 
 with c1:
-    hb = st.number_input("Hemoglobina (Hb) g/dL", min_value=0.0, step=0.1, format="%.1f")
-    ferritin = st.number_input("Ferritina ng/mL", min_value=0.0, step=1.0)
-    tsat = st.number_input("TSAT %", min_value=0.0, step=1.0)
+    hb = st.number_input("Hemoglobina (Hb) g/dL", min_value=0.0, value=None, step=0.1, format="%.1f", placeholder="Introducir Hb")
+    ferritin = st.number_input("Ferritina ng/mL", min_value=0.0, value=None, step=1.0, placeholder="Opcional hasta calcular")
+    tsat = st.number_input("TSAT %", min_value=0.0, value=None, step=1.0, placeholder="Opcional hasta calcular")
 
 with c2:
-    b12 = st.number_input("Vitamina B12", min_value=0.0, step=1.0)
-    folate = st.number_input("Acido folico", min_value=0.0, step=0.1)
-    gfr = st.number_input("FG ml/min", min_value=0.0, step=1.0)
+    b12 = st.number_input("Vitamina B12", min_value=0.0, value=None, step=1.0)
+    folate = st.number_input("Acido folico", min_value=0.0, value=None, step=0.1)
+    gfr = st.number_input("FG ml/min", min_value=0.0, value=None, step=1.0)
 
 st.divider()
 
@@ -997,22 +994,18 @@ if calculate:
         st.error("Introducir la edad del paciente.")
         st.stop()
 
-    if not sex:
-        st.error("Seleccionar el sexo del paciente.")
-        st.stop()
-
     patient = {
         "age": age,
         "sex": sex,
         "history_number": history_number.strip(),
         "specialty": specialty,
         "procedure": procedure,
-        "hb": hb if hb > 0 else "",
-        "ferritin": ferritin if ferritin > 0 else "",
-        "tsat": tsat if tsat > 0 else "",
-        "b12": b12 if b12 > 0 else "",
-        "folate": folate if folate > 0 else "",
-        "gfr": gfr if gfr > 0 else "",
+        "hb": hb,
+        "ferritin": ferritin,
+        "tsat": tsat,
+        "b12": b12,
+        "folate": folate,
+        "gfr": gfr,
         "chemotherapy": chemotherapy,
         "malabsorption": malabsorption,
         "hematological_condition": hematological_condition,
@@ -1046,15 +1039,12 @@ if st.session_state.result:
         st.error(result["error"])
     else:
         if result["excluded_iron"]:
-            st.warning(
-                "Paciente con Hb >13 g/dL, no candidato a optimizacion "
-                "con hierro segun protocolo."
-            )
+            st.warning(result["iron_treatment"] or "No candidato a optimizacion con hierro segun protocolo.")
 
         if result["discordant_iron"]:
             st.warning(
                 "Situacion analitica discordante: TSAT >=30 % + ferritina "
-                "&lt;100 ng/mL. Reevaluar la analitica y el caso clinico. "
+                "<100 ng/mL. Reevaluar la analitica y el caso clinico. "
                 "En caso de duda, derivar a Hematologia."
             )
 
@@ -1235,4 +1225,3 @@ st.caption(
     "Herramienta de apoyo a la decision clinica. "
     "La conducta debe ser revisada por el profesional responsable."
 )
-
