@@ -75,7 +75,7 @@ SURGERIES = {
         "Colectomías por enfermedad inflamatoria",
     ],
     "Cirugía ORL": [
-        "Faringo y Laringectomía +/- Vaciamiento Cervical",
+        "Faringo y Laringuectomía +/- Vaciamiento Cervical",
     ],
     "Cirugía Urológica": [
         "Cistectomía radical",
