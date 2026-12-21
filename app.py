@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import re
 import sqlite3
@@ -6,21 +7,17 @@ from datetime import datetime
 from html import escape
 
 import streamlit as st
+import streamlit.components.v1 as components
 
-# Optional dependencies used for reports/export
+# Dependencias opcionales para informes y exportación
 try:
     import pandas as pd
 except ImportError:
     pd = None
 
 try:
-    from openpyxl import load_workbook
-except ImportError:
-    load_workbook = None
-
-try:
     from reportlab.lib import colors
-    from reportlab.lib.enums import TA_CENTER, TA_LEFT
+    from reportlab.lib.enums import TA_CENTER
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import cm
@@ -105,90 +102,89 @@ SPECIALTIES = list(SURGERIES.keys())
 
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS pbm_patients (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            created_at TEXT,
-            history_number TEXT,
-            age INTEGER,
-            sex TEXT,
-            specialty TEXT,
-            procedure TEXT,
-            hb REAL,
-            ferritin REAL,
-            tsat REAL,
-            b12 REAL,
-            folate REAL,
-            gfr REAL,
-            chemotherapy INTEGER,
-            malabsorption INTEGER,
-            hematological_condition INTEGER,
-            infection INTEGER,
-            iron_hypersensitivity INTEGER,
-            cirrhosis INTEGER,
-            transaminases_above_3x INTEGER,
-            iron_treatment TEXT,
-            b12_treatment TEXT,
-            folate_treatment TEXT,
-            follow_up TEXT,
-            follow_up_reasons TEXT
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pbm_patients (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT,
+                history_number TEXT,
+                age INTEGER,
+                sex TEXT,
+                specialty TEXT,
+                procedure TEXT,
+                hb REAL,
+                ferritin REAL,
+                tsat REAL,
+                b12 REAL,
+                folate REAL,
+                gfr REAL,
+                chemotherapy INTEGER,
+                malabsorption INTEGER,
+                hematological_condition INTEGER,
+                infection INTEGER,
+                iron_hypersensitivity INTEGER,
+                cirrhosis INTEGER,
+                transaminases_above_3x INTEGER,
+                iron_treatment TEXT,
+                b12_treatment TEXT,
+                folate_treatment TEXT,
+                follow_up TEXT,
+                follow_up_reasons TEXT
+            )
+            """
         )
-        """
-    )
-    conn.commit()
-    conn.close()
+        conn.commit()
 
 
 def save_patient(patient, result):
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute(
-        """
-        INSERT INTO pbm_patients (
-            created_at, history_number, age, sex, specialty, procedure,
-            hb, ferritin, tsat, b12, folate, gfr,
-            chemotherapy, malabsorption, hematological_condition,
-            infection, iron_hypersensitivity, cirrhosis,
-            transaminases_above_3x, iron_treatment, b12_treatment,
-            folate_treatment, follow_up, follow_up_reasons
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            datetime.now().isoformat(timespec="seconds"),
-            patient["history_number"],
-            patient["age"],
-            patient["sex"],
-            patient["specialty"],
-            patient["procedure"],
-            patient["hb"] or None,
-            patient["ferritin"] or None,
-            patient["tsat"] or None,
-            patient["b12"] or None,
-            patient["folate"] or None,
-            patient["gfr"] or None,
-            int(patient["chemotherapy"]),
-            int(patient["malabsorption"]),
-            int(patient["hematological_condition"]),
-            int(patient["infection"]),
-            int(patient["iron_hypersensitivity"]),
-            int(patient["cirrhosis"]),
-            int(patient["transaminases_above_3x"]),
-            result.get("iron_treatment") or "",
-            result.get("b12_treatment") or "",
-            result.get("folate_treatment") or "",
-            result.get("follow_up") or "",
-            " ".join(result.get("follow_up_reasons", [])),
-        ),
-    )
-    conn.commit()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            INSERT INTO pbm_patients (
+                created_at, history_number, age, sex, specialty, procedure,
+                hb, ferritin, tsat, b12, folate, gfr,
+                chemotherapy, malabsorption, hematological_condition,
+                infection, iron_hypersensitivity, cirrhosis,
+                transaminases_above_3x, iron_treatment, b12_treatment,
+                folate_treatment, follow_up, follow_up_reasons
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                datetime.now().isoformat(timespec="seconds"),
+                patient["history_number"],
+                patient["age"],
+                patient["sex"],
+                patient["specialty"],
+                patient["procedure"],
+                patient["hb"] or None,
+                patient["ferritin"] or None,
+                patient["tsat"] or None,
+                patient["b12"] or None,
+                patient["folate"] or None,
+                patient["gfr"] or None,
+                int(patient["chemotherapy"]),
+                int(patient["malabsorption"]),
+                int(patient["hematological_condition"]),
+                int(patient["infection"]),
+                int(patient["iron_hypersensitivity"]),
+                int(patient["cirrhosis"]),
+                int(patient["transaminases_above_3x"]),
+                result.get("iron_treatment") or "",
+                result.get("b12_treatment") or "",
+                result.get("folate_treatment") or "",
+                result.get("follow_up") or "",
+                " ".join(result.get("follow_up_reasons", [])),
+            ),
+        )
+        conn.commit()
 
 
 def export_database():
-    conn = sqlite3.connect(DB_PATH)
-    df = pd.read_sql_query("SELECT * FROM pbm_patients ORDER BY id DESC", conn)
-    conn.close()
+    if pd is None:
+        return None
+    with sqlite3.connect(DB_PATH) as conn:
+        df = pd.read_sql_query("SELECT * FROM pbm_patients ORDER BY id DESC", conn)
 
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
@@ -338,7 +334,7 @@ def calculate_pbm(p):
 
     # Rama Hb 11 - 13 g/dL
     if 11 <= hb <= 13:
-        if not (tsat < 30 or ferritin < 100):
+        if not (tsat <= 30 or ferritin <= 100):
             r["excluded_iron"] = True
             r["iron_treatment"] = "No candidato a optimización con hierro."
             return r
@@ -352,22 +348,16 @@ def calculate_pbm(p):
         # Subrama Hb 11 - 12,5 g/dL
         if hb <= 12.5:
             if tsat < 20:
-                if ferritin < 200:
+                if ferritin <= 200:
                     r["iron_treatment"] = _ferinject_text(1000)
                     r["episode_required"] = True
                     r["follow_up"] = "Hematología"
                     r["blood_bank_followup_10_15_days"] = True
-                elif ferritin > 200:
+                else:
                     r["iron_treatment"] = _ferinject_text(500)
                     r["episode_required"] = True
                     r["follow_up"] = "Hematología"
                     r["blood_bank_followup_10_15_days"] = True
-                else:
-                    r["iron_treatment"] = (
-                        "Ferritina exactamente 200 ng/mL (fuera de los umbrales "
-                        "<200 / >200 del esquema). Valorar con Hematología."
-                    )
-                    r["follow_up"] = "Hematología"
             elif 20 <= tsat <= 30:
                 r["iron_treatment"] = _ferinject_text(
                     500, single_dose_no_followup=True
@@ -380,9 +370,9 @@ def calculate_pbm(p):
                 )
                 r["follow_up"] = "Hematología"
 
-        # Subrama Hb 12,6 - 13 g/dL
+        # Subrama Hb > 12,5 - 13 g/dL
         else:
-            if ferritin < 500:
+            if ferritin <= 500:
                 if p["malabsorption"]:
                     r["iron_treatment"] = _ferinject_text(
                         500, single_dose_no_followup=True
@@ -400,7 +390,7 @@ def calculate_pbm(p):
                     )
                     r["follow_up"] = "Hierro oral hasta IQ"
             else:
-                if tsat < 20:
+                if tsat <= 20:
                     r["iron_treatment"] = (
                         "<b>Fe oral hasta IQ.</b> Se le ha pautado en la receta "
                         "electrónica y debe continuar el tratamiento hasta un "
@@ -428,22 +418,16 @@ def calculate_pbm(p):
             )
             r["follow_up"] = "Hematología"
         elif tsat < 20:
-            if ferritin < 200:
+            if ferritin <= 200:
                 r["iron_treatment"] = _ferinject_text(1000)
                 r["episode_required"] = True
                 r["follow_up"] = "Hematología"
                 r["blood_bank_followup_10_15_days"] = True
-            elif ferritin > 200:
+            else:
                 r["iron_treatment"] = _ferinject_text(500)
                 r["episode_required"] = True
                 r["follow_up"] = "Hematología"
                 r["blood_bank_followup_10_15_days"] = True
-            else:
-                r["iron_treatment"] = (
-                    "Ferritina exactamente 200 ng/mL (fuera de los umbrales "
-                    "<200 / >200 del esquema). Valorar con Hematología."
-                )
-                r["follow_up"] = "Hematología"
         elif 20 <= tsat <= 30:
             r["iron_treatment"] = _ferinject_text(500)
             r["episode_required"] = True
@@ -454,14 +438,6 @@ def calculate_pbm(p):
                 "Valorar con Hematología antes de iniciar tratamiento con hierro."
             )
             r["follow_up"] = "Hematología"
-
-    if p["chemotherapy"]:
-        r["follow_up_reasons"].append("Paciente en tratamiento con quimioterapia.")
-
-    if p["gfr"] not in ("", None) and float(p["gfr"]) < 60:
-        r["follow_up_reasons"].append(
-            f"Paciente con enfermedad renal crónica. FG: {fmt(p['gfr'], 0)} ml/min."
-        )
 
     return r
 
@@ -551,21 +527,17 @@ def build_copy_text(patient, result):
             ]
         )
 
-    if result["follow_up"] or result["follow_up_reasons"]:
+    if result["follow_up"]:
+        follow_up_line = f"<b>{result['follow_up']}.</b>"
+        if result.get("blood_bank_followup_10_15_days"):
+            follow_up_line += " Citar en Banco de Sangre a los 10–15 días."
         lines.extend(
             [
                 "",
                 "<b>Seguimiento:</b>",
+                follow_up_line,
             ]
         )
-        if result["follow_up"]:
-            follow_up_line = f"<b>{result['follow_up']}.</b>"
-            if result.get("blood_bank_followup_10_15_days"):
-                follow_up_line += " Citar en Banco de Sangre a los 10–15 días."
-            lines.append(follow_up_line)
-
-        for reason in result["follow_up_reasons"]:
-            lines.append(reason)
 
     return "\n".join(lines)
 
@@ -575,7 +547,7 @@ def build_copy_text(patient, result):
 # =========================================================
 
 
-def make_pdf(title, paragraphs, patient=None):
+def make_pdf(title, paragraphs):
     if not REPORTLAB_AVAILABLE:
         return None
 
@@ -649,7 +621,6 @@ def make_pdf(title, paragraphs, patient=None):
             elif kind == "body":
                 story.append(Paragraph(bold_text_to_safe_html(content), body_style))
             elif kind == "card":
-                # Cuadro destacado para instrucciones de medicamentos sin usar caracteres raros
                 p = Paragraph(bold_text_to_safe_html(content), body_style)
                 tbl = Table([[p]], colWidths=[16.0 * cm])
                 tbl.setStyle(
@@ -701,7 +672,7 @@ def clinical_pdf(patient, result):
             "table",
             [
                 ["Edad", f"{patient['age']} años"],
-                ["Sexo", patient["sex"]],
+                ["Sexo", patient["sex"] or "—"],
                 ["Cirugía", f"{patient['specialty']} — {patient['procedure']}"],
                 ["Historia clínica", patient["history_number"] or "—"],
             ],
@@ -721,7 +692,7 @@ def clinical_pdf(patient, result):
         ("heading", "Conducta"),
         ("body", build_copy_text(patient, result)),
     ]
-    return make_pdf("Informe de Optimización PBM", paragraphs, patient)
+    return make_pdf("Informe de Optimización PBM", paragraphs)
 
 
 # =========================================================
@@ -732,7 +703,7 @@ def clinical_pdf(patient, result):
 def patient_information_pdf(patient, result):
     paragraphs = []
 
-    # 1. Introducción PBM (Texto estándar para todos los pacientes)
+    # 1. Introducción PBM
     paragraphs.append(("heading", "Optimización y Cuidado de la Sangre (Programa PBM)"))
     paragraphs.append(
         (
@@ -762,10 +733,8 @@ def patient_information_pdf(patient, result):
 
     iron_tx = result.get("iron_treatment") or ""
 
-    # Ferinject / Venofer
-    if "Ferinject" in iron_tx or "Venofer" in iron_tx:
-        nombre_tx = "Ferinject" if "Ferinject" in iron_tx else "Venofer"
-        paragraphs.append(("heading", f"Hierro intravenoso ({nombre_tx})"))
+    if "Ferinject" in iron_tx:
+        paragraphs.append(("heading", "Hierro intravenoso (Ferinject)"))
         paragraphs.append(
             (
                 "card",
@@ -780,13 +749,7 @@ def patient_information_pdf(patient, result):
             )
         )
 
-    # Fe oral (Ferbisol / Fisiogen Ferro Forte / Tardyferon)
-    elif (
-        "Ferbisol" in iron_tx
-        or "Fisiogen Ferro Forte" in iron_tx
-        or "Tardyferon" in iron_tx
-        or "Fe oral" in iron_tx
-    ):
+    elif "Ferbisol" in iron_tx or "Fisiogen Ferro Forte" in iron_tx or "Fe oral" in iron_tx:
         paragraphs.append(("heading", "Hierro por vía oral"))
         paragraphs.append(
             (
@@ -799,7 +762,6 @@ def patient_information_pdf(patient, result):
             )
         )
 
-    # Vitamina B12
     if result.get("b12_treatment"):
         paragraphs.append(("heading", "Vitamina B12"))
         paragraphs.append(
@@ -811,7 +773,6 @@ def patient_information_pdf(patient, result):
             )
         )
 
-    # Ácido Fólico
     if result.get("folate_treatment"):
         paragraphs.append(("heading", "Ácido fólico"))
         paragraphs.append(
@@ -823,7 +784,15 @@ def patient_information_pdf(patient, result):
             )
         )
 
-    # 3. Qué ocurre después
+    # 3. Seguimiento personalizado
+    if result.get("follow_up"):
+        paragraphs.append(("heading", "Su seguimiento personalizado"))
+        follow_up_text = f"Conducta a seguir: {result['follow_up']}."
+        if result.get("blood_bank_followup_10_15_days"):
+            follow_up_text += "\n• Citar en Banco de Sangre a los 10–15 días para control."
+        paragraphs.append(("card", follow_up_text))
+
+    # 4. Qué ocurre después
     paragraphs.append(("heading", "¿Qué ocurre después?"))
     paragraphs.append(
         (
@@ -834,7 +803,7 @@ def patient_information_pdf(patient, result):
         )
     )
 
-    # 4. Cierre
+    # 5. Cierre
     paragraphs.append(("heading", "Estamos preparando su cirugía con usted"))
     paragraphs.append(
         (
@@ -844,7 +813,7 @@ def patient_information_pdf(patient, result):
         )
     )
 
-    return make_pdf("PREPARACIÓN ANTES DE SU CIRUGÍA", paragraphs, patient)
+    return make_pdf("PREPARACIÓN ANTES DE SU CIRUGÍA", paragraphs)
 
 
 # =========================================================
@@ -915,7 +884,7 @@ with c1:
     age = st.number_input("Edad", min_value=0, max_value=120, step=1, value=0)
 
 with c2:
-    sex = st.selectbox("Sexo", ["", "Mujer", "Hombre"])
+    sex = st.selectbox("Sexo (opcional)", ["", "Mujer", "Hombre"])
 
 with c3:
     history_number = st.text_input("N.º de historia clínica")
@@ -1011,7 +980,8 @@ with b2:
     )
 
 if new_patient:
-    st.session_state.clear()
+    st.session_state.patient = None
+    st.session_state.result = None
     st.rerun()
 
 
@@ -1022,10 +992,6 @@ if new_patient:
 if calculate:
     if age <= 0:
         st.error("Introducir la edad del paciente.")
-        st.stop()
-
-    if not sex:
-        st.error("Seleccionar el sexo del paciente.")
         st.stop()
 
     patient = {
@@ -1073,10 +1039,7 @@ if st.session_state.result:
         st.error(result["error"])
     else:
         if result["excluded_iron"]:
-            st.warning(
-                "Paciente con Hb >13 g/dL, no candidato a optimización "
-                "con hierro según protocolo."
-            )
+            st.warning(result["iron_treatment"])
 
         if result["discordant_iron"]:
             st.warning(
@@ -1093,8 +1056,6 @@ if st.session_state.result:
             '<div class="result-box">' + copy_html_payload + "</div>",
             unsafe_allow_html=True,
         )
-
-        import streamlit.components.v1 as components
 
         components.html(
             f"""
@@ -1113,8 +1074,8 @@ if st.session_state.result:
             <div id="status" style="margin-top:6px; text-align:center; color:#17365d; font-weight:bold;"></div>
 
             <script>
-            const plainText = {copy_text_plain!r};
-            const htmlText = {copy_html_payload!r};
+            const plainText = {json.dumps(copy_text_plain)};
+            const htmlText = {json.dumps(copy_html_payload)};
 
             function copyPBM() {{
                 if (navigator.clipboard && window.ClipboardItem) {{
@@ -1239,11 +1200,10 @@ with st.expander("🔐 Acceso administrador"):
             "📊 EXPORTAR BASE DE DATOS A EXCEL",
             use_container_width=True,
         ):
-            if pd is None:
+            excel_data = export_database()
+            if excel_data is None:
                 st.error("No está instalada la librería pandas.")
             else:
-                excel_data = export_database()
-
                 st.download_button(
                     "⬇️ DESCARGAR EXCEL",
                     data=excel_data,
