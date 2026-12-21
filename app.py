@@ -480,7 +480,94 @@ def validate_patient(patient):
             "oral (ferritina >500 ng/mL): revisar si procede vía intravenosa.",
         )
 
-    return {"errors": errors, "confirmations": confirmations, "alerts": alerts}
+    # Casillas a marcar en el formulario: valores discordantes, graves,
+    # imposibles o extremos que hay que comprobar.
+    highlight_fields = {}
+    _priority = {"info": 1, "warning": 2, "error": 3}
+
+    def mark(field, level):
+        if _priority[level] > _priority.get(highlight_fields.get(field), 0):
+            highlight_fields[field] = level
+
+    if age is not None and (age <= 0 or age > 120):
+        mark("age", "error")
+    elif age is not None and (age < 18 or age > 100):
+        mark("age", "warning")
+    if hb is not None:
+        if hb <= 0 or hb > 25 or hb < 7:
+            mark("hb", "error")
+        elif hb < 10 or hb > 17:
+            mark("hb", "warning")
+    if ferritin is not None:
+        if ferritin < 0 or ferritin > 20000:
+            mark("ferritin", "error")
+        elif ferritin == 0 or ferritin > 1000:
+            mark("ferritin", "warning")
+    if tsat is not None:
+        if tsat < 0 or tsat > 100:
+            mark("tsat", "error")
+        elif tsat == 0 or tsat > 50:
+            mark("tsat", "warning")
+    if b12 is not None:
+        if b12 < 0 or b12 > 20000:
+            mark("b12", "error")
+        elif b12 == 0 or b12 > 2000:
+            mark("b12", "warning")
+    if folate is not None:
+        if folate < 0 or folate > 200:
+            mark("folate", "error")
+        elif folate == 0 or folate > 20:
+            mark("folate", "warning")
+    if gfr is not None:
+        if gfr < 0 or gfr > 250 or gfr < 15:
+            mark("gfr", "error")
+        elif gfr < 30 or gfr > 150:
+            mark("gfr", "warning")
+        elif gfr < 60:
+            mark("gfr", "info")
+    # Discordancias: se marcan todas las casillas implicadas
+    if ferritin is not None and tsat is not None:
+        if tsat > 30 and ferritin < 100:
+            mark("tsat", "warning")
+            mark("ferritin", "warning")
+        if tsat < 20 and ferritin > 500:
+            mark("tsat", "warning")
+            mark("ferritin", "warning")
+        if ferritin <= 30 and 20 <= tsat < 30:
+            mark("ferritin", "warning")
+            mark("tsat", "warning")
+    if hb is not None and hb > 13 and (
+        (ferritin is not None and ferritin <= 30)
+        or (tsat is not None and tsat < 20)
+    ):
+        mark("hb", "warning")
+        if ferritin is not None and ferritin <= 30:
+            mark("ferritin", "warning")
+        if tsat is not None and tsat < 20:
+            mark("tsat", "warning")
+    if (
+        hb is not None and hb < 10 and ferritin is not None and ferritin > 500
+        and tsat is not None and tsat >= 30
+    ):
+        mark("hb", "warning")
+        mark("ferritin", "warning")
+        mark("tsat", "warning")
+    if (
+        patient.get("malabsorption") and hb is not None and hb > 12.5
+        and ferritin is not None and ferritin > 500
+        and tsat is not None and tsat <= 20
+    ):
+        mark("malabsorption", "warning")
+        mark("hb", "warning")
+        mark("ferritin", "warning")
+        mark("tsat", "warning")
+
+    return {
+        "errors": errors,
+        "confirmations": confirmations,
+        "alerts": alerts,
+        "highlight_fields": highlight_fields,
+    }
 
 
 def _ferinject_text(dose_mg, single_dose_no_followup=False):
@@ -787,7 +874,7 @@ def build_copy_text(patient, result):
     elif patient["b12"] not in ("", None):
         lines.extend([
             "",
-            "<b>Vitamina B12:</b> sin déficit según los umbrales del programa "
+            "<b>Vitamina B12:</b> no hay déficit según el protocolo "
             "(>180 pg/mL); no precisa tratamiento.",
         ])
     else:
@@ -801,7 +888,7 @@ def build_copy_text(patient, result):
     elif patient["folate"] not in ("", None):
         lines.extend([
             "",
-            "<b>Ácido fólico:</b> sin déficit según los umbrales del programa "
+            "<b>Ácido fólico:</b> no hay déficit según el protocolo "
             "(>3 ng/mL); no precisa tratamiento.",
         ])
     else:
@@ -1360,6 +1447,51 @@ current_patient = {
     "transaminases_above_3x": transaminases_above_3x,
 }
 validation = validate_patient(current_patient)
+
+# Marcar en el formulario las casillas discordantes o a comprobar
+if validation.get("highlight_fields"):
+    _field_keys = {
+        "age": "form_age",
+        "hb": "form_hb",
+        "ferritin": "form_ferritin",
+        "tsat": "form_tsat",
+        "b12": "form_b12",
+        "folate": "form_folate",
+        "gfr": "form_gfr",
+        "malabsorption": "form_malabsorption",
+    }
+    _level_colors = {
+        "error": ("#b91c1c", "#fef2f2"),
+        "warning": ("#b45309", "#fff7ed"),
+        "info": ("#1d4ed8", "#eff6ff"),
+    }
+    _css_rules = []
+    for _field, _level in validation["highlight_fields"].items():
+        _key = _field_keys.get(_field)
+        if not _key:
+            continue
+        _border, _background = _level_colors[_level]
+        _css_rules.append(
+            f".st-key-{_key} input {{"
+            f"border: 2px solid {_border} !important;"
+            f"background-color: {_background} !important;"
+            f"box-shadow: 0 0 0 2px {_background} !important;"
+            "}"
+            f".st-key-{_key} label {{"
+            f"color: {_border} !important;"
+            "font-weight: 700 !important;"
+            "}"
+            f".st-key-{_key} label::after {{"
+            'content: " ⚠️";'
+            "}"
+        )
+    st.markdown(
+        "<style>" + "".join(_css_rules) + "</style>",
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "⚠️ Casillas marcadas: valores discordantes, graves o a comprobar."
+    )
 
 # Alertas en vivo (gravedad/discordancia/plausibilidad), sin esperar a calcular
 for _msg in validation["errors"]:
