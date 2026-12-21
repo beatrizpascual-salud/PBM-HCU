@@ -1414,6 +1414,31 @@ with st.expander("Ver algoritmo de decisión"):
     else:
         st.warning("No se encuentra la imagen del algoritmo.")
 
+# Acceso directo al protocolo de optimización (PDF en protocolo_pdf.py).
+# Cuando el protocolo esté hecho, basta rellenar PROTOCOLO_PDF_B64 en ese
+# archivo: el botón de descarga se activa solo, sin tocar este código.
+try:
+    from protocolo_pdf import PROTOCOLO_PDF_B64
+
+    _protocol_bytes = (
+        _base64.b64decode(PROTOCOLO_PDF_B64) if PROTOCOLO_PDF_B64 else None
+    )
+except Exception:
+    _protocol_bytes = None
+
+if _protocol_bytes:
+    st.download_button(
+        "Descargar protocolo de optimización (PDF)",
+        data=_protocol_bytes,
+        file_name="protocolo_optimizacion.pdf",
+        mime="application/pdf",
+    )
+else:
+    st.button(
+        "Descargar protocolo de optimización (PDF) — pendiente de incorporar",
+        disabled=True,
+    )
+
 init_db()
 
 FORM_DEFAULTS = {
