@@ -429,8 +429,14 @@ def validate_patient(patient):
                     "compatible con enfermedad renal crónica si se mantiene en el tiempo.",
                 )
 
-    # Discordancias entre parámetros
-    if ferritin is not None and tsat is not None:
+    # Discordancias entre parámetros. Solo con valores posibles: con un
+    # TSAT imposible (>100 %) o una ferritina negativa ya salta el error
+    # de plausibilidad y la discordancia solo añadiría ruido.
+    _iron_profile_plausible = (
+        ferritin is not None and tsat is not None
+        and ferritin >= 0 and 0 <= tsat <= 100
+    )
+    if _iron_profile_plausible:
         if tsat > 30 and ferritin < 100:
             alert(
                 "warning",
@@ -461,7 +467,7 @@ def validate_patient(patient):
         )
     if (
         hb is not None and hb < 10 and ferritin is not None and ferritin > 500
-        and tsat is not None and tsat >= 30
+        and tsat is not None and 30 <= tsat <= 100
     ):
         alert(
             "warning",
@@ -497,7 +503,7 @@ def validate_patient(patient):
         and hb is not None
         and ferritin is not None
         and tsat is not None
-        and tsat > 30
+        and 30 < tsat <= 100
         and (
             (hb < 11 and ferritin >= 100)
             or (11 <= hb <= 12.5 and ferritin == 100)
@@ -554,8 +560,9 @@ def validate_patient(patient):
             mark("gfr", "warning")
         elif gfr < 60:
             mark("gfr", "info")
-    # Discordancias: se marcan todas las casillas implicadas
-    if ferritin is not None and tsat is not None:
+    # Discordancias: se marcan todas las casillas implicadas (solo con
+    # valores posibles, igual que en las alertas de arriba)
+    if _iron_profile_plausible:
         if tsat > 30 and ferritin < 100:
             mark("tsat", "warning")
             mark("ferritin", "warning")
@@ -576,7 +583,7 @@ def validate_patient(patient):
             mark("tsat", "warning")
     if (
         hb is not None and hb < 10 and ferritin is not None and ferritin > 500
-        and tsat is not None and tsat >= 30
+        and tsat is not None and 30 <= tsat <= 100
     ):
         mark("hb", "warning")
         mark("ferritin", "warning")
@@ -596,7 +603,7 @@ def validate_patient(patient):
         and hb is not None
         and ferritin is not None
         and tsat is not None
-        and tsat > 30
+        and 30 < tsat <= 100
         and (
             (hb < 11 and ferritin >= 100)
             or (11 <= hb <= 12.5 and ferritin == 100)
@@ -1511,18 +1518,18 @@ with c1:
     )
     ferritin = st.number_input(
         "Ferritina ng/mL", min_value=-100000.0, max_value=100000.0,
-        step=1.0, placeholder="Ej.: 40", key="form_ferritin",
+        step=1.0, format="%.0f", placeholder="Ej.: 40", key="form_ferritin",
     )
     tsat = st.number_input(
         "TSAT %", min_value=-1000.0, max_value=1000.0,
-        step=1.0, placeholder="Ej.: 15", key="form_tsat",
+        step=1.0, format="%.0f", placeholder="Ej.: 15", key="form_tsat",
         help="Saturación de transferrina, entre 0 y 100 %.",
     )
 
 with c2:
     b12 = st.number_input(
         "Vitamina B12 pg/mL", min_value=-100000.0, max_value=100000.0,
-        step=1.0, placeholder="Ej.: 250", key="form_b12",
+        step=1.0, format="%.0f", placeholder="Ej.: 250", key="form_b12",
         help="Comprobar que el laboratorio informa en pg/mL (= ng/L).",
     )
     folate = st.number_input(
@@ -1532,7 +1539,7 @@ with c2:
     )
     gfr = st.number_input(
         "FG ml/min/1,73 m²", min_value=-1000.0, max_value=1000.0,
-        step=1.0, placeholder="Ej.: 75", key="form_gfr",
+        step=1.0, format="%.0f", placeholder="Ej.: 75", key="form_gfr",
     )
 
 st.divider()
@@ -1680,7 +1687,8 @@ with b2:
 if calculate:
     if validation["errors"]:
         for _msg in validation["errors"]:
-            st.error(_msg)
+            if _msg.startswith(("Introducir", "Seleccionar")):
+                st.error(_msg)
     elif validation["confirmations"] and not values_confirmed:
         st.warning(
             "Hay valores extremos o poco habituales señalados arriba. "
@@ -1921,6 +1929,6 @@ with st.expander("🔐 Acceso administrador"):
 
 st.caption(
     "Herramienta de apoyo a la decisión clínica. "
-    "La conducta debe ser revisada por el profesional responsable."
+    "La conducta debe ser revisada por el profesional responsable. "
+    "Versión 21/12/2026."
 )
-
