@@ -358,13 +358,13 @@ def calculate_pbm(p):
                         1000, blood_bank_10_15_days=True
                     )
                     r["episode_required"] = True
-                    r["follow_up"] = "Banco de Sangre (10–15 días) / Hematología"
+                    r["follow_up"] = "Hematología"
                 elif ferritin > 200:
                     r["iron_treatment"] = _ferinject_text(
                         500, blood_bank_10_15_days=True
                     )
                     r["episode_required"] = True
-                    r["follow_up"] = "Banco de Sangre (10–15 días) / Hematología"
+                    r["follow_up"] = "Hematología"
                 else:
                     r["iron_treatment"] = (
                         "Ferritina exactamente 200 ng/mL (fuera de los umbrales "
@@ -436,13 +436,13 @@ def calculate_pbm(p):
                     1000, blood_bank_10_15_days=True
                 )
                 r["episode_required"] = True
-                r["follow_up"] = "Banco de Sangre (10–15 días) / Hematología"
+                r["follow_up"] = "Hematología"
             elif ferritin > 200:
                 r["iron_treatment"] = _ferinject_text(
                     500, blood_bank_10_15_days=True
                 )
                 r["episode_required"] = True
-                r["follow_up"] = "Banco de Sangre (10–15 días) / Hematología"
+                r["follow_up"] = "Hematología"
             else:
                 r["iron_treatment"] = (
                     "Ferritina exactamente 200 ng/mL (fuera de los umbrales "
@@ -452,19 +452,12 @@ def calculate_pbm(p):
         elif 20 <= tsat <= 30:
             r["iron_treatment"] = _ferinject_text(500, blood_bank_10_15_days=True)
             r["episode_required"] = True
-            r["follow_up"] = "Banco de Sangre (10–15 días) / Hematología"
+            r["follow_up"] = "Hematología"
         else:
             r["iron_treatment"] = (
                 "Valorar con Hematología antes de iniciar tratamiento con hierro."
             )
             r["follow_up"] = "Hematología"
-
-        r["follow_up_reasons"].append(
-            "Si hay hematólogo disponible, consultar con Hematólogo "
-            "antes de administrar el hierro pautado. Si no hay "
-            "hematólogo disponible, administrar el hierro pautado y "
-            "<b>citar en Banco de Sangre a los 10–15 días.</b>"
-        )
 
     if p["chemotherapy"]:
         r["follow_up_reasons"].append("Paciente en tratamiento con quimioterapia.")
@@ -534,14 +527,6 @@ def build_copy_text(patient, result):
             ]
         )
 
-    if patient["chemotherapy"]:
-        lines.extend(
-            [
-                "",
-                "<b>Paciente en tratamiento con quimioterapia.</b>",
-            ]
-        )
-
     if result["iron_contraindicated"]:
         lines.extend(
             [
@@ -570,14 +555,15 @@ def build_copy_text(patient, result):
             ]
         )
 
-    if result["follow_up"]:
+    if result["follow_up"] or result["follow_up_reasons"]:
         lines.extend(
             [
                 "",
                 "<b>Seguimiento:</b>",
-                f"<b>{result['follow_up']}</b>",
             ]
         )
+        if result["follow_up"]:
+            lines.append(f"<b>{result['follow_up']}</b>")
 
         for reason in result["follow_up_reasons"]:
             lines.append(reason)
@@ -1282,4 +1268,5 @@ st.caption(
     "Herramienta de apoyo a la decisión clínica. "
     "La conducta debe ser revisada por el profesional responsable."
 )
+
 
