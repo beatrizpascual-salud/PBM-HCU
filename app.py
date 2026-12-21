@@ -208,10 +208,8 @@ def fmt(value, decimals=1):
     return f"{float(value):.{decimals}f}"
 
 
-def _ferinject_text(dose_mg, blood_bank_10_15_days=False, single_dose_no_followup=False):
+def _ferinject_text(dose_mg, single_dose_no_followup=False):
     msg = f"<b>Administrar Ferinject {dose_mg} mg IV por el Banco de Sangre.</b>"
-    if blood_bank_10_15_days:
-        msg += " <b>Citar en Banco de Sangre a los 10–15 días.</b>"
     if single_dose_no_followup:
         msg += " Dosis única - no precisa seguimiento."
     return msg
@@ -238,6 +236,7 @@ def calculate_pbm(p):
         "b12_treatment": None,
         "folate_treatment": None,
         "follow_up": None,
+        "blood_bank_followup_10_15_days": False,
         "follow_up_reasons": [],
         "hematology_direct": False,
         "iron_contraindicated": False,
@@ -354,17 +353,15 @@ def calculate_pbm(p):
         if hb <= 12.5:
             if tsat < 20:
                 if ferritin < 200:
-                    r["iron_treatment"] = _ferinject_text(
-                        1000, blood_bank_10_15_days=True
-                    )
+                    r["iron_treatment"] = _ferinject_text(1000)
                     r["episode_required"] = True
                     r["follow_up"] = "Hematología"
+                    r["blood_bank_followup_10_15_days"] = True
                 elif ferritin > 200:
-                    r["iron_treatment"] = _ferinject_text(
-                        500, blood_bank_10_15_days=True
-                    )
+                    r["iron_treatment"] = _ferinject_text(500)
                     r["episode_required"] = True
                     r["follow_up"] = "Hematología"
+                    r["blood_bank_followup_10_15_days"] = True
                 else:
                     r["iron_treatment"] = (
                         "Ferritina exactamente 200 ng/mL (fuera de los umbrales "
@@ -432,17 +429,15 @@ def calculate_pbm(p):
             r["follow_up"] = "Hematología"
         elif tsat < 20:
             if ferritin < 200:
-                r["iron_treatment"] = _ferinject_text(
-                    1000, blood_bank_10_15_days=True
-                )
+                r["iron_treatment"] = _ferinject_text(1000)
                 r["episode_required"] = True
                 r["follow_up"] = "Hematología"
+                r["blood_bank_followup_10_15_days"] = True
             elif ferritin > 200:
-                r["iron_treatment"] = _ferinject_text(
-                    500, blood_bank_10_15_days=True
-                )
+                r["iron_treatment"] = _ferinject_text(500)
                 r["episode_required"] = True
                 r["follow_up"] = "Hematología"
+                r["blood_bank_followup_10_15_days"] = True
             else:
                 r["iron_treatment"] = (
                     "Ferritina exactamente 200 ng/mL (fuera de los umbrales "
@@ -450,9 +445,10 @@ def calculate_pbm(p):
                 )
                 r["follow_up"] = "Hematología"
         elif 20 <= tsat <= 30:
-            r["iron_treatment"] = _ferinject_text(500, blood_bank_10_15_days=True)
+            r["iron_treatment"] = _ferinject_text(500)
             r["episode_required"] = True
             r["follow_up"] = "Hematología"
+            r["blood_bank_followup_10_15_days"] = True
         else:
             r["iron_treatment"] = (
                 "Valorar con Hematología antes de iniciar tratamiento con hierro."
@@ -563,7 +559,10 @@ def build_copy_text(patient, result):
             ]
         )
         if result["follow_up"]:
-            lines.append(f"<b>{result['follow_up']}</b>")
+            follow_up_line = f"<b>{result['follow_up']}.</b>"
+            if result.get("blood_bank_followup_10_15_days"):
+                follow_up_line += " Citar en Banco de Sangre a los 10–15 días."
+            lines.append(follow_up_line)
 
         for reason in result["follow_up_reasons"]:
             lines.append(reason)
@@ -1268,5 +1267,3 @@ st.caption(
     "Herramienta de apoyo a la decisión clínica. "
     "La conducta debe ser revisada por el profesional responsable."
 )
-
-
