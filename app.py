@@ -279,12 +279,11 @@ def validate_patient(patient):
     def alert(level, text, episode=True):
         alerts.append({"level": level, "text": text, "episode": episode})
 
+    # Edad y sexo son opcionales: solo sirven para redactar el texto.
     age = _num(patient, "age")
-    if age is None:
-        errors.append("Introducir la edad del paciente.")
-    elif age <= 0 or age > 120:
+    if age is not None and (age <= 0 or age > 120):
         errors.append("La edad introducida no es plausible: debe estar entre 1 y 120 años.")
-    else:
+    elif age is not None:
         if age < 18:
             alert(
                 "warning",
@@ -479,6 +478,36 @@ def validate_patient(patient):
             "Mala absorción digestiva pero la rama del algoritmo pauta hierro "
             "oral (ferritina >500 ng/mL): revisar si procede vía intravenosa.",
         )
+    # Perfil que el algoritmo deriva a valorar con Hematología sin pautar
+    # hierro: TSAT >30 % con Hb <11 y ferritina >=100 ng/mL, o con
+    # Hb 11-12,5 y ferritina exactamente 100 ng/mL. Sin esta alerta, las
+    # casillas de TSAT y ferritina quedaban sin marcar en esos casos.
+    _iron_contraindicated = any(
+        patient.get(key)
+        for key in (
+            "infection",
+            "iron_hypersensitivity",
+            "cirrhosis",
+            "transaminases_above_3x",
+        )
+    )
+    if (
+        not patient.get("hematological_condition")
+        and not _iron_contraindicated
+        and hb is not None
+        and ferritin is not None
+        and tsat is not None
+        and tsat > 30
+        and (
+            (hb < 11 and ferritin >= 100)
+            or (11 <= hb <= 12.5 and ferritin == 100)
+        )
+    ):
+        alert(
+            "warning",
+            "TSAT >30 % con este perfil férrico: el algoritmo indica "
+            "valorar con Hematología antes de iniciar tratamiento con hierro.",
+        )
 
     # Casillas a marcar en el formulario: valores discordantes, graves,
     # imposibles o extremos que hay que comprobar.
@@ -561,6 +590,20 @@ def validate_patient(patient):
         mark("hb", "warning")
         mark("ferritin", "warning")
         mark("tsat", "warning")
+    if (
+        not patient.get("hematological_condition")
+        and not _iron_contraindicated
+        and hb is not None
+        and ferritin is not None
+        and tsat is not None
+        and tsat > 30
+        and (
+            (hb < 11 and ferritin >= 100)
+            or (11 <= hb <= 12.5 and ferritin == 100)
+        )
+    ):
+        mark("tsat", "warning")
+        mark("ferritin", "warning")
 
     return {
         "errors": errors,
@@ -824,12 +867,27 @@ def calculate_pbm(p):
 
 
 def build_copy_text(patient, result):
-    sex_text = f", {patient['sex'].lower()}" if patient.get("sex") else ""
+    # Edad y sexo opcionales: si no constan, el texto va directo a la cirugía.
+    if patient.get("age") not in ("", None):
+        sex_text = f", {patient['sex'].lower()}" if patient.get("sex") else ""
+        intro = (
+            f"Paciente de {patient['age']} años{sex_text}, que va a ser "
+            f"operado de <b>{patient['procedure']}</b> ({patient['specialty']})."
+        )
+    elif patient.get("sex"):
+        intro = (
+            f"Paciente ({patient['sex'].lower()}) que va a ser operado de "
+            f"<b>{patient['procedure']}</b> ({patient['specialty']})."
+        )
+    else:
+        intro = (
+            f"Paciente que va a ser operado de <b>{patient['procedure']}</b> "
+            f"({patient['specialty']})."
+        )
     lines = [
         "<b>OPTIMIZACIÓN PBM HCU/SECTOR III.</b>",
         "",
-        f"Paciente de {patient['age']} años{sex_text}, con cirugía programada "
-        f"de <b>{patient['procedure']}</b> ({patient['specialty']}).",
+        intro,
         "",
         "<b>Analítica:</b>",
         f"Hb: <b>{fmt(patient['hb'])} g/dL.</b>",
@@ -1049,10 +1107,10 @@ def clinical_pdf(patient, result):
         (
             "table",
             [
-                ["Edad", f"{patient['age']} años"],
-                ["Sexo", patient["sex"] or "—"],
+                ["Edad", f"{patient['age']} años" if patient["age"] not in ("", None) else "No consta"],
+                ["Sexo", patient["sex"] or "No consta"],
                 ["Cirugía", f"{patient['specialty']} — {patient['procedure']}"],
-                ["Historia clínica", patient["history_number"] or "—"],
+                ["Historia clínica", patient["history_number"] or "No consta"],
             ],
         ),
         ("heading", "Analítica"),
@@ -1060,11 +1118,11 @@ def clinical_pdf(patient, result):
             "table",
             [
                 ["Hemoglobina", f"{fmt(patient['hb'])} g/dL"],
-                ["Ferritina", f"{fmt(patient['ferritin'], 0)} ng/mL" if patient["ferritin"] not in ("", None) else "—"],
-                ["TSAT", f"{fmt(patient['tsat'], 0)} %" if patient["tsat"] not in ("", None) else "—"],
-                ["Vitamina B12", f"{fmt(patient['b12'], 0)} pg/mL" if patient["b12"] not in ("", None) else "—"],
-                ["Ácido fólico", f"{fmt(patient['folate'], 1)} ng/mL" if patient["folate"] not in ("", None) else "—"],
-                ["FG", f"{fmt(patient['gfr'], 0)} ml/min/1,73 m²" if patient["gfr"] not in ("", None) else "—"],
+                ["Ferritina", f"{fmt(patient['ferritin'], 0)} ng/mL" if patient["ferritin"] not in ("", None) else "No valorada (sin dato)"],
+                ["TSAT", f"{fmt(patient['tsat'], 0)} %" if patient["tsat"] not in ("", None) else "No valorado (sin dato)"],
+                ["Vitamina B12", f"{fmt(patient['b12'], 0)} pg/mL" if patient["b12"] not in ("", None) else "No valorada (sin dato)"],
+                ["Ácido fólico", f"{fmt(patient['folate'], 1)} ng/mL" if patient["folate"] not in ("", None) else "No valorado (sin dato)"],
+                ["FG", f"{fmt(patient['gfr'], 0)} ml/min/1,73 m²" if patient["gfr"] not in ("", None) else "No valorado (sin dato)"],
             ],
         ),
         ("heading", "Conducta"),
@@ -1140,6 +1198,50 @@ def patient_information_pdf(patient, result):
             )
         )
 
+    else:
+        # Ningún caso queda sin plan en la hoja del paciente: también cuando
+        # no se indica hierro, consta qué se ha decidido y qué debe hacer.
+        if result.get("hematology_direct"):
+            plan_heading = "Valoración por Hematología"
+            plan_text = (
+                "En su caso, antes de decidir cualquier tratamiento con hierro, "
+                "su situación será valorada directamente por el Servicio de "
+                "Hematología.\n\n"
+                "No se le ha indicado hierro en este momento y no debe iniciar "
+                "ningún tratamiento con hierro por su cuenta. El equipo médico "
+                "le indicará la cita y los pasos a seguir."
+            )
+        elif "contraindicación" in iron_tx:
+            plan_heading = "Sin tratamiento con hierro en este momento"
+            plan_text = (
+                "En su caso no se le ha indicado tratamiento con hierro porque "
+                "existe una contraindicación para administrarlo en este momento.\n\n"
+                "No debe iniciar ningún tratamiento con hierro por su cuenta. "
+                "Su caso será seguido por Hematología, que valorará la conducta "
+                "más adecuada antes de la cirugía."
+            )
+        elif result.get("discordant_iron") or "Valorar con Hematología" in iron_tx:
+            plan_heading = "Valoración adicional de sus análisis"
+            plan_text = (
+                "Los resultados de sus análisis necesitan una valoración "
+                "adicional por Hematología antes de decidir si precisa "
+                "tratamiento con hierro.\n\n"
+                "No se le ha indicado hierro en este momento y no debe iniciar "
+                "ningún tratamiento con hierro por su cuenta. El equipo médico "
+                "le indicará si necesita repetir la analítica o acudir a una cita."
+            )
+        else:
+            plan_heading = "No precisa tratamiento con hierro"
+            plan_text = (
+                "Con los resultados actuales, no precisa tratamiento con "
+                "hierro según el protocolo de optimización antes de la cirugía.\n\n"
+                "No tiene que tomar hierro por este motivo. Siga las "
+                "indicaciones de su equipo médico y de su médico de Atención "
+                "Primaria, que le indicarán si necesita algún control posterior."
+            )
+        paragraphs.append(("heading", plan_heading))
+        paragraphs.append(("card", plan_text))
+
     if result.get("b12_treatment"):
         paragraphs.append(("heading", "Vitamina B12"))
         paragraphs.append(
@@ -1162,13 +1264,44 @@ def patient_information_pdf(patient, result):
             )
         )
 
-    # 3. Seguimiento personalizado
-    if result.get("follow_up") and "sin seguimiento" not in result["follow_up"].lower():
-        paragraphs.append(("heading", "Su seguimiento personalizado"))
-        follow_up_text = f"Conducta a seguir: {result['follow_up']}."
-        if result.get("blood_bank_followup_10_15_days"):
-            follow_up_text += "\n• Citar en Banco de Sangre a los 10–15 días para control."
-        paragraphs.append(("card", follow_up_text))
+    # 3. Seguimiento personalizado: siempre consta, también cuando no
+    # precisa seguimiento, para que ningún caso quede sin indicación.
+    paragraphs.append(("heading", "Su seguimiento personalizado"))
+    follow_up = result.get("follow_up") or ""
+    if result.get("blood_bank_followup_10_15_days"):
+        follow_up_text = (
+            "Seguimiento por Hematología.\n"
+            "• Citar en Banco de Sangre a los 10–15 días para control analítico."
+        )
+    elif "sin seguimiento" in follow_up.lower():
+        follow_up_text = (
+            "No precisa un control específico de seguimiento por esta dosis "
+            "única. Siga las indicaciones de su equipo médico de cara a la cirugía."
+        )
+    elif follow_up == "Hematología":
+        follow_up_text = (
+            "Su seguimiento será realizado por Hematología. El equipo médico "
+            "le indicará la cita o los pasos a seguir."
+        )
+    elif follow_up == "Hierro oral hasta IQ":
+        follow_up_text = (
+            "Mantenga el hierro oral hasta la cirugía y continúe el "
+            "tratamiento hasta un nuevo control analítico por su médico de "
+            "Atención Primaria."
+        )
+    elif "No precisa seguimiento" in follow_up:
+        follow_up_text = (
+            "No precisa seguimiento por Hematología por este motivo. Siga "
+            "las indicaciones de su equipo médico y de su médico de Atención Primaria."
+        )
+    elif follow_up:
+        follow_up_text = f"Conducta a seguir: {follow_up}."
+    else:
+        follow_up_text = (
+            "No precisa seguimiento por Hematología por este motivo. Siga "
+            "las indicaciones de su equipo médico y de su médico de Atención Primaria."
+        )
+    paragraphs.append(("card", follow_up_text))
 
     # 4. Qué ocurre después
     paragraphs.append(("heading", "¿Qué ocurre después?"))
@@ -1306,7 +1439,7 @@ c1, c2, c3 = st.columns(3)
 
 with c1:
     age = st.number_input(
-        "Edad (años)", min_value=-1000, max_value=1000, step=1,
+        "Edad (años, opcional)", min_value=-1000, max_value=1000, step=1,
         placeholder="Ej.: 65", key="form_age",
     )
 
@@ -1790,3 +1923,4 @@ st.caption(
     "Herramienta de apoyo a la decisión clínica. "
     "La conducta debe ser revisada por el profesional responsable."
 )
+
