@@ -1387,6 +1387,58 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# Algoritmo de decisión para repasar mientras se usa la app.
+# La imagen va en algoritmo_imagen.py (JPEG en base64), en la misma carpeta.
+import base64 as _base64
+
+try:
+    from algoritmo_imagen import ALGORITMO_JPG_B64
+
+    _algorithm_bytes = _base64.b64decode(ALGORITMO_JPG_B64)
+except Exception:
+    _algorithm_bytes = None
+
+with st.expander("Ver algoritmo de decisión"):
+    if _algorithm_bytes:
+        st.image(_algorithm_bytes, use_container_width=True)
+        st.caption(
+            "Algoritmo de optimización de hierro y anemia preoperatoria · "
+            "Versión 21/12/2026. Pulsar sobre la imagen para ampliarla."
+        )
+        st.download_button(
+            "Descargar algoritmo (JPG)",
+            data=_algorithm_bytes,
+            file_name="algoritmo_pbm.jpg",
+            mime="image/jpeg",
+        )
+    else:
+        st.warning("No se encuentra la imagen del algoritmo.")
+
+# Acceso directo al protocolo de optimización (PDF en protocolo_pdf.py).
+# Cuando el protocolo esté hecho, basta rellenar PROTOCOLO_PDF_B64 en ese
+# archivo: el botón de descarga se activa solo, sin tocar este código.
+try:
+    from protocolo_pdf import PROTOCOLO_PDF_B64
+
+    _protocol_bytes = (
+        _base64.b64decode(PROTOCOLO_PDF_B64) if PROTOCOLO_PDF_B64 else None
+    )
+except Exception:
+    _protocol_bytes = None
+
+if _protocol_bytes:
+    st.download_button(
+        "Descargar protocolo de optimización (PDF)",
+        data=_protocol_bytes,
+        file_name="protocolo_optimizacion.pdf",
+        mime="application/pdf",
+    )
+else:
+    st.button(
+        "Descargar protocolo de optimización (PDF) — pendiente de incorporar",
+        disabled=True,
+    )
+
 init_db()
 
 FORM_DEFAULTS = {
